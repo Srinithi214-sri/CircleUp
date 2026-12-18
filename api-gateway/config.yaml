@@ -1,0 +1,16 @@
+deployment:
+  role: data_plane
+  role_data_plane:
+    config_provider: yaml
+
+discovery:
+  eureka:
+    host:
+      - "http://eureka-server:8761"
+    prefix: /eureka/
+    fetch_interval: 10
+    weight: 100
+    timeout:
+      connect: 2000
+      send: 2000
+      read: 5000

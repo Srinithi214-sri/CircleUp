@@ -1,0 +1,20 @@
+services:
+  apisix:
+    image: apache/apisix:3.9.1-debian
+    container_name: apisix
+
+    ports:
+      - "9080:9080"
+
+    volumes:
+      - ./config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+
+    networks:
+      - circleup-network
+
+    restart: unless-stopped
+
+networks:
+  circleup-network:
+    external: true

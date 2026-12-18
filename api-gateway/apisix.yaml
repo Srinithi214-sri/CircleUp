@@ -1,0 +1,9 @@
+
+routes:
+  - id: authentication-service
+    uri: /users/*
+    upstream:
+      service_name: AUTHENTICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+#END
