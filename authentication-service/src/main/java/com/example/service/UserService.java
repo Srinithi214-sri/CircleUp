@@ -22,9 +22,13 @@ public class UserService {
     public boolean ifAlreadyExists(String email){
         return userRepository.existsByEmail(email);
     }
+
     public UserResponse registerUser(UserDTO userDTO){
         if(ifAlreadyExists(userDTO.getEmail())){
             throw new UserAlreadyExistsException(userDTO.getEmail() + " email already exists");
+        }
+        if(userRepository.existsByPhoneNumber(userDTO.getPhoneNumber())){
+            throw new UserAlreadyExistsException("Phone number is already registered");
         }
 
         User user = userDTO.toUser();

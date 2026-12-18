@@ -25,6 +25,11 @@ public class JwtUtil {
     public String generateToken(UserDetails userDetails){
         return Jwts.builder()
                 .subject(userDetails.getUsername())
+                .claim("role", userDetails.getAuthorities().stream()
+                        .findFirst()
+                        .orElseThrow()
+                        .getAuthority()
+                        .replaceFirst("^ROLE_", ""))
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expiration))
                 .signWith(privateKey, Jwts.SIG.RS256)
