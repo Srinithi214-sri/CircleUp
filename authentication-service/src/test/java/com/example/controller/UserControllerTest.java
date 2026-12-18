@@ -1,0 +1,151 @@
+package com.example.controller;
+
+import com.example.dto.LoginUserDTO;
+import com.example.dto.UserDTO;
+import com.example.exception.UserAlreadyExistsException;
+import com.example.model.Role;
+import com.example.model.User;
+import com.example.repository.UserRepository;
+import com.example.security.JwtUtil;
+import com.example.service.UserService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.security.KeyPairGenerator;
+import java.security.PublicKey;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class UserControllerTest {
+
+    private final List<User> users = new ArrayList<>();
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    private UserController userController;
+    private PublicKey jwtPublicKey;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        UserRepository userRepository = (UserRepository) Proxy.newProxyInstance(
+                UserRepository.class.getClassLoader(),
+                new Class<?>[]{UserRepository.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "existsByEmail" -> users.stream().anyMatch(user -> user.getEmail().equals(args[0]));
+                    case "existsByPhoneNumber" -> users.stream().anyMatch(user -> user.getPhoneNumber().equals(args[0]));
+                    case "save" -> {
+                        User user = (User) args[0];
+                        users.add(user);
+                        yield user;
+                    }
+                    case "toString" -> "In-memory UserRepository";
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+
+        UserService userService = new UserService();
+        setField(userService, "userRepository", userRepository);
+        setField(userService, "passwordEncoder", passwordEncoder);
+
+        KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
+        keyPairGenerator.initialize(2048);
+        var keyPair = keyPairGenerator.generateKeyPair();
+        jwtPublicKey = keyPair.getPublic();
+        JwtUtil jwtUtil = new JwtUtil();
+        setField(jwtUtil, "privateKey", keyPair.getPrivate());
+        setField(jwtUtil, "publicKey", keyPair.getPublic());
+        setField(jwtUtil, "expiration", 60_000L);
+
+        AuthenticationManager authenticationManager = authentication -> {
+            if (!"member@example.com".equals(authentication.getName())
+                    || !"correct-password".equals(authentication.getCredentials())) {
+                throw new BadCredentialsException("Invalid credentials");
+            }
+            UserDetails principal = org.springframework.security.core.userdetails.User
+                    .withUsername("member@example.com")
+                    .password(passwordEncoder.encode("correct-password"))
+                    .authorities("ROLE_MEMBER")
+                    .build();
+            return UsernamePasswordAuthenticationToken.authenticated(
+                    principal,
+                    authentication.getCredentials(),
+                    principal.getAuthorities()
+            );
+        };
+
+        userController = new UserController();
+        setField(userController, "userService", userService);
+        setField(userController, "authenticationManager", authenticationManager);
+        setField(userController, "jwtUtil", jwtUtil);
+    }
+
+    @Test
+    void registersUserSuccessfully() {
+        var response = userController.registerUser(validUser("member@example.com", "5551002000"));
+
+        assertEquals(201, response.getStatusCode().value());
+        assertEquals("member@example.com", response.getBody().getEmail());
+        assertEquals(Role.MEMBER, response.getBody().getRole());
+    }
+
+    @Test
+    void returnsConflictForDuplicatePhoneNumber() {
+        userController.registerUser(validUser("first@example.com", "5551002000"));
+
+        assertThrows(UserAlreadyExistsException.class,
+                () -> userController.registerUser(validUser("second@example.com", "5551002000")));
+    }
+
+    @Test
+    void logsInSuccessfullyAndReturnsJwt() {
+        LoginUserDTO loginUserDTO = new LoginUserDTO();
+        loginUserDTO.setEmail("member@example.com");
+        loginUserDTO.setPassword("correct-password");
+
+        var response = userController.login(loginUserDTO);
+
+        assertEquals(202, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("member@example.com", io.jsonwebtoken.Jwts.parser()
+                .verifyWith(jwtPublicKey)
+                .build()
+                .parseSignedClaims(response.getBody())
+                .getPayload()
+                .getSubject());
+    }
+
+    @Test
+    void rejectsInvalidLoginCredentials() {
+        LoginUserDTO loginUserDTO = new LoginUserDTO();
+        loginUserDTO.setEmail("member@example.com");
+        loginUserDTO.setPassword("wrong-password");
+
+        assertThrows(BadCredentialsException.class, () -> userController.login(loginUserDTO));
+    }
+
+    private static UserDTO validUser(String email, String phone) {
+        UserDTO userDTO = new UserDTO();
+        userDTO.setFullName("Test Member");
+        userDTO.setEmail(email);
+        userDTO.setPhoneNumber(phone);
+        userDTO.setPassword("registration-password");
+        userDTO.setDateOfBirth(LocalDate.of(1990, 1, 1));
+        userDTO.setRegion("North");
+        userDTO.setRole(Role.MEMBER);
+        return userDTO;
+    }
+
+    private static void setField(Object target, String name, Object value) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
+    }
+
+}
