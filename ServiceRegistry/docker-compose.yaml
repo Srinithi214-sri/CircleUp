@@ -1,0 +1,22 @@
+services:
+  eureka-server:
+    image: eureka-server:latest
+    container_name: eureka-server
+
+    ports:
+      - "8761:8761"
+
+    environment:
+      SERVER_PORT: 8761
+      EUREKA_INSTANCE_HOSTNAME: eureka-server
+      EUREKA_CLIENT_REGISTERWITHEUREKA: "false"
+      EUREKA_CLIENT_FETCHREGISTRY: "false"
+
+    networks:
+      - circleup-network
+
+    restart: unless-stopped
+
+networks:
+  circleup-network:
+    external: true
