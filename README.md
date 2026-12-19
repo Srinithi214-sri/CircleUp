@@ -31,6 +31,8 @@ docker compose up --build -d
 
 `POST /users/login` returns a JWT signed with the private key. It contains the user's id in the `userId` claim. The group service checks the token with the public key and uses that id as the current user, so every `/groups` request needs the header `Authorization: Bearer <token>`.
 
+The API gateway also checks the token, limits request rates, and handles CORS and request logs. See [api-gateway/README.md](api-gateway/README.md).
+
 # Authentication Service
 
 The Authentication Service is a Spring Boot microservice responsible for handling user authentication in the CircleUp application.

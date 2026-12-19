@@ -1,7 +1,71 @@
+# Applied to every request that reaches the gateway
+global_rules:
+  - id: all-requests
+    plugins:
+      # Gives each request an id, sent to the service and back to the client, and written to the access log
+      request-id:
+        header_name: X-Request-Id
+        include_in_response: true
+
+      # Websites that browsers allow to call the API. Add the real frontend address here.
+      cors:
+        allow_origins: "http://localhost:3000,http://localhost:5173"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Request-Id"
+        expose_headers: "X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset"
+        max_age: 600
+        allow_credential: false
+
+# Shared by every route that needs a logged-in user
+plugin_configs:
+  - id: logged-in
+    plugins:
+      # Checks the token's signature and expiry with authentication-service's public key
+      openid-connect:
+        bearer_only: true
+        public_key: "${{JWT_PUBLIC_KEY}}"
+        token_signing_alg_values_expected: RS256
+        accept_unsupported_alg: false
+        realm: circleup
+        set_access_token_header: false
+        set_userinfo_header: false
+        set_id_token_header: false
+        # The plugin insists on these three, but does not use them when public_key is set
+        client_id: unused
+        client_secret: unused
+        discovery: http://unused.invalid
+
+      # 100 requests per minute for each token
+      limit-count:
+        count: 100
+        time_window: 60
+        key_type: var
+        key: http_authorization
+        rejected_code: 429
+        rejected_msg: "Too many requests, try again later"
 
 routes:
+  # No token needed here, so limit by IP address to slow down password guessing
+  - id: login-and-register
+    uris:
+      - /users/login
+      - /users/register
+    plugins:
+      limit-count:
+        count: 10
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        rejected_msg: "Too many attempts, try again later"
+    upstream:
+      service_name: AUTHENTICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
   - id: authentication-service
     uri: /users/*
+    plugin_config_id: logged-in
     upstream:
       service_name: AUTHENTICATION-SERVICE
       discovery_type: eureka
@@ -11,6 +75,7 @@ routes:
     uris:
       - /groups
       - /groups/*
+    plugin_config_id: logged-in
     upstream:
       service_name: GROUP-SERVICE
       discovery_type: eureka
