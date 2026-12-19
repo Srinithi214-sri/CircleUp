@@ -1,0 +1,93 @@
+# Runs all of CircleUp:  docker compose up --build -d
+name: circleup
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: circleup
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Copy .env.example to .env and set DB_PASSWORD}
+      POSTGRES_DB: users_db
+    ports:
+      # Reachable from this computer only, so services started from the IDE can use it too
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "circleup", "-d", "users_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  eureka-server:
+    extends:
+      file: ServiceRegistry/docker-compose.yaml
+      service: eureka-server
+    build: ./ServiceRegistry
+
+  authentication-service:
+    build: ./authentication-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/users_db
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private_key
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    secrets:
+      - jwt_private_key
+      - jwt_public_key
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  group-service:
+    build: ./group-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/groups_db
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    secrets:
+      # Only the public key: this service can check tokens but not create them
+      - jwt_public_key
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  apisix:
+    extends:
+      file: api-gateway/docker-compose.yaml
+      service: apisix
+    depends_on:
+      - eureka-server
+
+secrets:
+  jwt_private_key:
+    file: ./secrets/jwt-private.pem
+  jwt_public_key:
+    file: ./secrets/jwt-public.pem
+
+volumes:
+  postgres-data:
+
+networks:
+  circleup-network:
+    name: circleup-network

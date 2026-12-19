@@ -4,13 +4,14 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.circleup.dto.ChangeOwnerRequest;
@@ -18,7 +19,7 @@ import com.example.circleup.dto.GroupCreateRequest;
 import com.example.circleup.model.Groups;
 import com.example.circleup.service.GroupService;
 
-
+import jakarta.validation.Valid;
 
 @RestController
 public class GroupController {
@@ -29,10 +30,11 @@ public class GroupController {
         this.groupService = groupService;
     }
 
-    //Creating a new group
+    //Creating a new group: the logged-in user becomes the owner
     @PostMapping("/groups")
-    public Groups addGroup(@RequestBody GroupCreateRequest groupCreateRequest) {
-        return groupService.addGroup(groupCreateRequest);
+    public Groups addGroup(@AuthenticationPrincipal Jwt jwt,
+                           @Valid @RequestBody GroupCreateRequest groupCreateRequest) {
+        return groupService.addGroup(groupCreateRequest, currentUserId(jwt));
     }
 
     //Getting all groups
@@ -49,30 +51,32 @@ public class GroupController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    // Deleting a group by its id
-    // TODO: change once auth-service is done
+    // Deleting a group by its id (only the owner can do this)
     @DeleteMapping("/groups/{id}")
     public ResponseEntity<Void> deleteGroup(@PathVariable UUID id,
-                                            @RequestHeader("Owner-User-Id") UUID requesterId) {
-        groupService.deleteGroup(id, requesterId);
+                                            @AuthenticationPrincipal Jwt jwt) {
+        groupService.deleteGroup(id, currentUserId(jwt));
         return ResponseEntity.noContent().build();
     }
 
     // Changing the owner of a group (only the current owner can do this)
-    // TODO: change once auth-service is done
     @PatchMapping("/groups/{id}/owner")
     public Groups changeOwner(@PathVariable UUID id,
-                              @RequestHeader("Owner-User-Id") UUID requesterId,
+                              @AuthenticationPrincipal Jwt jwt,
                               @RequestBody ChangeOwnerRequest changeOwnerRequest) {
-        return groupService.changeOwner(id, requesterId, changeOwnerRequest.getNewOwnerId());
+        return groupService.changeOwner(id, currentUserId(jwt), changeOwnerRequest.getNewOwnerId());
     }
 
-    // Joining a group: the user in the header becomes a member
-    // TODO: change once auth-service is done
+    // Joining a group: the logged-in user becomes a member
     @PostMapping("/groups/{id}/members")
     public Groups joinGroup(@PathVariable UUID id,
-                            @RequestHeader("User-Id") UUID userId) {
-        return groupService.joinGroup(id, userId);
+                            @AuthenticationPrincipal Jwt jwt) {
+        return groupService.joinGroup(id, currentUserId(jwt));
+    }
+
+    // The id authentication-service put in the token. SecurityConfiguration has already checked it is a UUID.
+    private static UUID currentUserId(Jwt jwt) {
+        return UUID.fromString(jwt.getClaimAsString("userId"));
     }
 
 }

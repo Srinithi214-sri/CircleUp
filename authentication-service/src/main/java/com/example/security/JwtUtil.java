@@ -1,6 +1,7 @@
 package com.example.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,7 +24,7 @@ public class JwtUtil {
 
 
     public String generateToken(UserDetails userDetails){
-        return Jwts.builder()
+        JwtBuilder token = Jwts.builder()
                 .subject(userDetails.getUsername())
                 .claim("role", userDetails.getAuthorities().stream()
                         .findFirst()
@@ -32,7 +33,12 @@ public class JwtUtil {
                         .replaceFirst("^ROLE_", ""))
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expiration))
-                .signWith(privateKey, Jwts.SIG.RS256)
-                .compact();
+                .signWith(privateKey, Jwts.SIG.RS256);
+
+        // The other services use this id to know who is making the request
+        if (userDetails instanceof CustomerUserDetails customerUserDetails) {
+            token.claim("userId", customerUserDetails.getId().toString());
+        }
+        return token.compact();
     }
 }

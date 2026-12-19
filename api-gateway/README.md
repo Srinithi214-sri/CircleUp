@@ -13,7 +13,7 @@ APISIX ── matches /users/* ──► Eureka discovery (eureka-server:8761)
   └────────────── forwards to a discovered AUTHENTICATION-SERVICE instance
 ```
 
-The current route in `apisix.yaml` matches requests under `/users/`. APISIX looks up the service named `AUTHENTICATION-SERVICE` using Eureka and load-balances across the discovered instances with `roundrobin`. The route does not define a URI rewrite, so the matched request path is forwarded as-is. Any other path has no route configured here.
+The current route in `apisix.yaml` matches requests under `/users/`. APISIX looks up the service named `AUTHENTICATION-SERVICE` using Eureka and load-balances across the discovered instances with `roundrobin`. The route does not define a URI rewrite, so the matched request path is forwarded as-is. Requests to `/groups` and `/groups/*` go to `GROUP-SERVICE` in the same way. Any other path has no route configured here.
 
 ## Requirements
 
@@ -96,4 +96,4 @@ docker compose restart apisix
 
 ## Current scope
 
-This configuration exposes the APISIX HTTP listener on port `9080`. It does not configure TLS, authentication or rate limiting at the gateway, URI rewriting, or routes beyond `/users/*`; those need to be added explicitly if required.
+This configuration exposes the APISIX HTTP listener on port `9080`. It does not configure TLS, authentication or rate limiting at the gateway, URI rewriting, or routes beyond `/users/*` and `/groups`; those need to be added explicitly if required.
