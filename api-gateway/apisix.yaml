@@ -6,4 +6,13 @@ routes:
       service_name: AUTHENTICATION-SERVICE
       discovery_type: eureka
       type: roundrobin
+
+  - id: group-service
+    uris:
+      - /groups
+      - /groups/*
+    upstream:
+      service_name: GROUP-SERVICE
+      discovery_type: eureka
+      type: roundrobin
 #END

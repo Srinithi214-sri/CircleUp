@@ -1,4 +1,37 @@
-# CircleUp – Authentication Service
+# CircleUp
+
+## Run everything with Docker
+
+You need Docker Desktop running. The first time only, from the repository root (in Git Bash on Windows):
+
+```bash
+cp .env.example .env        # then open .env and choose a DB_PASSWORD
+mkdir -p secrets
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out secrets/jwt-private.pem
+openssl pkey -in secrets/jwt-private.pem -pubout -out secrets/jwt-public.pem
+```
+
+Then start everything:
+
+```bash
+docker compose up --build -d
+```
+
+| What | Address |
+|---|---|
+| API gateway (use this one) | http://localhost:9080 |
+| Authentication service | http://localhost:8081 |
+| Group service | http://localhost:8082 (Swagger: `/swagger-ui.html`) |
+| Eureka dashboard | http://localhost:8761 |
+| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db` and `groups_db` |
+
+`docker compose down` stops everything and keeps the data. `docker compose down -v` also deletes the databases.
+
+### How the services are connected
+
+`POST /users/login` returns a JWT signed with the private key. It contains the user's id in the `userId` claim. The group service checks the token with the public key and uses that id as the current user, so every `/groups` request needs the header `Authorization: Bearer <token>`.
+
+# Authentication Service
 
 The Authentication Service is a Spring Boot microservice responsible for handling user authentication in the CircleUp application.
 
@@ -44,7 +77,8 @@ The service requires the following environment variables:
 | Variable | Purpose |
 |---|---|
 | `DB_PASSWORD` | PostgreSQL database password |
-| `JWT_SECRET_BASE64` | Base64-encoded secret used for JWT signing |
+| `JWT_PRIVATE_KEY_PATH` | Path to the RSA private key (PEM) used to sign JWTs |
+| `JWT_PUBLIC_KEY_PATH` | Path to the matching public key (PEM) |
 
 Configure these variables in your local development environment before running the application.
 
@@ -96,6 +130,5 @@ authentication-service/
 ## Future Enhancements
 
 - Role-based authorization.
-- Dockerization of the authentication service.
 - Additional security enhancements.
 - Integration with other CircleUp microservices.

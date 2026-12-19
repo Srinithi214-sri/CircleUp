@@ -16,6 +16,10 @@ public class CustomerUserDetails implements UserDetails {
         this.user = user;
     }
 
+    public UUID getId(){
+        return user.getId();
+    }
+
     @Override
     public String getUsername(){
         return user.getEmail();

@@ -67,6 +67,18 @@ class JwtUtilTest {
         assertTrue(claims.getExpiration().getTime() - claims.getIssuedAt().getTime() >= 59_000L);
     }
 
+    @Test
+    void tokenContainsTheUserIdForOtherServices() {
+        com.example.model.User user = new com.example.model.User();
+        user.setId(java.util.UUID.randomUUID());
+        user.setEmail("member@example.com");
+
+        String token = jwtUtil.generateToken(new CustomerUserDetails(user));
+
+        Claims claims = Jwts.parser().verifyWith(publicKey).build().parseSignedClaims(token).getPayload();
+        assertEquals(user.getId().toString(), claims.get("userId", String.class));
+    }
+
     private static void setField(Object target, String name, Object value) throws Exception {
         Field field = JwtUtil.class.getDeclaredField(name);
         field.setAccessible(true);
