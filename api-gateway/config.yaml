@@ -14,3 +14,12 @@ discovery:
       connect: 2000
       send: 2000
       read: 5000
+
+nginx_config:
+  # Lets apisix.yaml read the key that docker-compose.yaml loads
+  envs:
+    - JWT_PUBLIC_KEY
+  http:
+    # One JSON line per request, shown by "docker compose logs apisix". Never log the Authorization header.
+    access_log_format_escape: json
+    access_log_format: '{"time":"$time_iso8601","request_id":"$http_x_request_id","client":"$remote_addr","method":"$request_method","path":"$uri","status":"$status","seconds":"$request_time","service":"$upstream_addr","service_status":"$upstream_status"}'

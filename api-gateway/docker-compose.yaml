@@ -3,12 +3,22 @@ services:
     image: apache/apisix:3.9.1-debian
     container_name: apisix
 
+    # APISIX reads the public key from an environment variable, so load it from the file first
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        JWT_PUBLIC_KEY="$$(cat /run/secrets/jwt_public_key)"
+        export JWT_PUBLIC_KEY
+        exec /docker-entrypoint.sh docker-start
+
     ports:
       - "9080:9080"
 
     volumes:
       - ./config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ./apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+      - ../secrets/jwt-public.pem:/run/secrets/jwt_public_key:ro
 
     networks:
       - circleup-network
