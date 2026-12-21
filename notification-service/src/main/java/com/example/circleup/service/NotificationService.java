@@ -64,4 +64,10 @@ public class NotificationService {
         notification.setRead(true);
         return notification;
     }
+
+    //The group was deleted in group-service, so its notifications point at nothing any more
+    @Transactional
+    public int deleteForGroup(UUID groupId) {
+        return notificationRepository.deleteByGroupId(groupId);
+    }
 }

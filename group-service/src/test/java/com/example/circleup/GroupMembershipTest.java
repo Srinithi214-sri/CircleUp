@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
-import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +15,7 @@ import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import com.example.circleup.grpc.GetMembersRequest;
 import com.example.circleup.grpc.GroupMembershipGrpc;
 import com.example.circleup.grpc.IsMemberRequest;
+import com.example.circleup.model.GroupRole;
 import com.example.circleup.model.Groups;
 import com.example.circleup.repository.GroupRepository;
 
@@ -46,8 +46,9 @@ class GroupMembershipTest extends IntegrationTest {
 		channel = ManagedChannelBuilder.forAddress("localhost", grpcPort).usePlaintext().build();
 		Groups group = new Groups();
 		group.setGroupName("Hikers");
-		group.setGroupOwnerId(owner);
-		group.getGroupMembers().addAll(Set.of(owner, member));
+		group.setInviteCode(UUID.randomUUID().toString().substring(0, 16));
+		group.addMember(owner, "Owner", GroupRole.OWNER);
+		group.addMember(member, "Member", GroupRole.MEMBER);
 		group.setCreatedAt(LocalDate.now());
 		groupId = groupRepository.save(group).getGroupId().toString();
 	}

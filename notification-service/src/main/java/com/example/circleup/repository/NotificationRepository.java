@@ -5,6 +5,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.example.circleup.model.Notification;
 
@@ -13,4 +16,9 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     List<Notification> findTop50ByRecipientIdOrderByCreatedAtDesc(UUID recipientId);
 
     Optional<Notification> findByIdAndRecipientId(UUID id, UUID recipientId);
+
+    //One DELETE statement for all of them, instead of loading each row first. Returns how many were deleted.
+    @Modifying
+    @Query("delete from Notification n where n.groupId = :groupId")
+    int deleteByGroupId(@Param("groupId") UUID groupId);
 }

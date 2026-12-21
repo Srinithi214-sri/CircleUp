@@ -34,7 +34,7 @@ public class GroupMembershipEndpoint extends GroupMembershipGrpc.GroupMembership
         UUID userId = parseId("user_id", request.getUserId());
 
         boolean member = groupService.getGroup(groupId)
-                .map(group -> group.getGroupMembers().contains(userId))
+                .map(group -> group.isMember(userId))
                 .orElse(false);
 
         observer.onNext(IsMemberReply.newBuilder().setMember(member).build());
@@ -46,7 +46,7 @@ public class GroupMembershipEndpoint extends GroupMembershipGrpc.GroupMembership
         UUID groupId = parseId("group_id", request.getGroupId());
 
         Set<UUID> members = groupService.getGroup(groupId)
-                .map(Groups::getGroupMembers)
+                .map(Groups::getMemberIds)
                 .orElseThrow(() -> Status.NOT_FOUND
                         .withDescription("Group not found: " + groupId).asRuntimeException());
 

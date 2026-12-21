@@ -82,7 +82,9 @@ class NotificationTest extends IntegrationTest {
 					.andExpect(jsonPath("$[0].groupId").value(groupId))
 					.andExpect(jsonPath("$[0].senderId").value(asha.toString()))
 					.andExpect(jsonPath("$[0].referenceId").value(expenseId))
-					.andExpect(jsonPath("$[0].read").value(false));
+					.andExpect(jsonPath("$[0].read").value(false))
+					.andExpect(jsonPath("$[0].createdAt").exists())
+					.andExpect(jsonPath("$[0].recipientId").doesNotExist());
 		}
 		expectCount(asha, 0);
 		expectCount(outsider, 0);

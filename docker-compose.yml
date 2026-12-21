@@ -23,6 +23,26 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  # Event bus: group-service publishes group events here and the other services read them
+  # (Valkey is an open-source, Redis-compatible store)
+  valkey:
+    image: valkey/valkey:8-alpine
+    # appendonly: write every message to disk, so events survive a restart
+    command: ["valkey-server", "--appendonly", "yes"]
+    ports:
+      # Reachable from this computer only, so services started from the IDE can use it too
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
   eureka-server:
     extends:
       file: ServiceRegistry/docker-compose.yaml
@@ -55,6 +75,7 @@ services:
     build: ./group-service
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/groups_db
+      SPRING_DATA_REDIS_HOST: valkey
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
@@ -68,6 +89,9 @@ services:
         condition: service_healthy
       eureka-server:
         condition: service_started
+      # Not "healthy": the service still works (without publishing events) if Valkey is down
+      valkey:
+        condition: service_started
     networks:
       - circleup-network
     restart: unless-stopped
@@ -77,6 +101,7 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notify_db
       SPRING_GRPC_CLIENT_CHANNEL_GROUPS_TARGET: static://group-service:9090
+      SPRING_DATA_REDIS_HOST: valkey
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
@@ -89,6 +114,8 @@ services:
       postgres:
         condition: service_healthy
       eureka-server:
+        condition: service_started
+      valkey:
         condition: service_started
     networks:
       - circleup-network
@@ -109,6 +136,7 @@ secrets:
 
 volumes:
   postgres-data:
+  valkey-data:
 
 networks:
   circleup-network:

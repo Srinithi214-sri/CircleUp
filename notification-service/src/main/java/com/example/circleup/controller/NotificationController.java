@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.circleup.config.CurrentUser;
-import com.example.circleup.model.Notification;
+import com.example.circleup.dto.NotificationResponse;
 import com.example.circleup.service.NotificationService;
 
 //For the frontend, through the gateway
@@ -24,12 +24,14 @@ public class NotificationController {
 
     //The logged-in user's newest notifications
     @GetMapping("/notifications")
-    public List<Notification> getNotifications() {
-        return notificationService.getNotifications(CurrentUser.id());
+    public List<NotificationResponse> getNotifications() {
+        return notificationService.getNotifications(CurrentUser.id()).stream()
+                .map(NotificationResponse::from)
+                .toList();
     }
 
     @PatchMapping("/notifications/{id}/read")
-    public Notification markAsRead(@PathVariable UUID id) {
-        return notificationService.markAsRead(id, CurrentUser.id());
+    public NotificationResponse markAsRead(@PathVariable UUID id) {
+        return NotificationResponse.from(notificationService.markAsRead(id, CurrentUser.id()));
     }
 }
