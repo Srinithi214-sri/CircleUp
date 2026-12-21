@@ -90,4 +90,16 @@ routes:
       service_name: NOTIFICATION-SERVICE
       discovery_type: eureka
       type: roundrobin
+
+  - id: event-service
+    uris:
+      - /events
+      - /events/*
+      - /groups/*/events
+    plugin_config_id: logged-in
+    upstream:
+      service_name: EVENT-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
 #END

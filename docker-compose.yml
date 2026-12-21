@@ -1,4 +1,4 @@
-# Runs all of CircleUp:  docker compose up --build -d
+# Runs all of CircleUp: docker compose up --build -d
 name: circleup
 
 services:
@@ -9,7 +9,6 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Copy .env.example to .env and set DB_PASSWORD}
       POSTGRES_DB: users_db
     ports:
-      # Reachable from this computer only, so services started from the IDE can use it too
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -23,14 +22,10 @@ services:
       - circleup-network
     restart: unless-stopped
 
-  # Event bus: group-service publishes group events here and the other services read them
-  # (Valkey is an open-source, Redis-compatible store)
   valkey:
     image: valkey/valkey:8-alpine
-    # appendonly: write every message to disk, so events survive a restart
     command: ["valkey-server", "--appendonly", "yes"]
     ports:
-      # Reachable from this computer only, so services started from the IDE can use it too
       - "127.0.0.1:6379:6379"
     volumes:
       - valkey-data:/data
@@ -80,7 +75,6 @@ services:
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
     secrets:
-      # Only the public key: this service can check tokens but not create them
       - jwt_public_key
     ports:
       - "8082:8082"
@@ -89,7 +83,6 @@ services:
         condition: service_healthy
       eureka-server:
         condition: service_started
-      # Not "healthy": the service still works (without publishing events) if Valkey is down
       valkey:
         condition: service_started
     networks:
@@ -108,7 +101,6 @@ services:
     secrets:
       - jwt_public_key
     ports:
-      # REST only. The other services reach its gRPC port, 9091, through circleup-network.
       - "8086:8086"
     depends_on:
       postgres:
@@ -120,7 +112,6 @@ services:
     networks:
       - circleup-network
     restart: unless-stopped
-
 
   expense-service:
     build:
@@ -135,7 +126,6 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
     secrets:
-      # Only the public key: this service can check tokens but not create them
       - jwt_public_key
     depends_on:
       postgres:
@@ -144,6 +134,26 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  event-service:
+    build: ./event-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/events_db
+      SPRING_DATASOURCE_USERNAME: circleup
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    secrets:
+      - jwt_public_key
+    ports:
+      - "8084:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    networks:
+      - circleup-network
+    restart: unless-stopped
 
   apisix:
     extends:
@@ -154,9 +164,9 @@ services:
 
 secrets:
   jwt_private_key:
-    file: ./secrets/jwt-private.pem
+    file: ${JWT_PRIVATE_KEY_FILE:?Set JWT_PRIVATE_KEY_FILE in .env}
   jwt_public_key:
-    file: ./secrets/jwt-public.pem
+    file: ${JWT_PUBLIC_KEY_FILE:?Set JWT_PUBLIC_KEY_FILE in .env}
 
 volumes:
   postgres-data:
@@ -164,4 +174,3 @@ volumes:
 
 networks:
   circleup-network:
-    name: circleup-network
