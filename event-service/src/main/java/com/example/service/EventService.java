@@ -1,0 +1,88 @@
+package com.example.service;
+
+import com.example.dto.EventRequest;
+import com.example.dto.EventResponse;
+import com.example.entity.Event;
+import com.example.entity.EventStatus;
+import com.example.exception.EventCompletedException;
+import com.example.exception.EventNotFoundException;
+import com.example.repository.EventRepository;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class EventService {
+    private final EventRepository eventRepository;
+
+    @Transactional
+    public EventResponse createEvent(EventRequest request) {
+        Event event = Event.builder()
+                .groupId(request.getGroupId())
+                .title(request.getTitle())
+                .description(request.getDescription())
+                .place(request.getPlace())
+                .eventTime(request.getEventTime())
+                .build();
+
+        Event savedEvent = eventRepository.save(event);
+        return new EventResponse(
+                savedEvent.getEventId(),
+                savedEvent.getGroupId(),
+                savedEvent.getTitle(),
+                savedEvent.getDescription(),
+                savedEvent.getPlace(),
+                savedEvent.getEventTime(),
+                savedEvent.getStatus(),
+                savedEvent.getCreatedAt(),
+                savedEvent.getUpdatedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public List<EventResponse> getAllEvents() {
+        return eventRepository.findAll().stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public EventResponse getEventById(UUID eventId) {
+        return toResponse(findEvent(eventId));
+    }
+
+    @Transactional
+    public EventResponse updateEvent(UUID eventId, EventRequest request) {
+        Event event = findEvent(eventId);
+        event.update(request.getGroupId(), request.getTitle(), request.getDescription(),
+                request.getPlace(), request.getEventTime(), request.getStatus());
+        return toResponse(eventRepository.save(event));
+    }
+
+    @Transactional
+    public void deleteEvent(UUID eventId) {
+        eventRepository.delete(findEvent(eventId));
+    }
+
+    @Transactional(readOnly = true)
+    public Event getEventForRsvp(UUID eventId) {
+        Event event = findEvent(eventId);
+        if (event.getStatus() == EventStatus.COMPLETED) {
+            throw new EventCompletedException(eventId);
+        }
+        return event;
+    }
+
+    private Event findEvent(UUID eventId) {
+        return eventRepository.findEventByEventId(eventId)
+                .orElseThrow(() -> new EventNotFoundException(eventId));
+    }
+
+    private EventResponse toResponse(Event event) {
+        return new EventResponse(event.getEventId(), event.getGroupId(), event.getTitle(),
+                event.getDescription(), event.getPlace(), event.getEventTime(), event.getStatus(),
+                event.getCreatedAt(), event.getUpdatedAt());
+    }
+}
