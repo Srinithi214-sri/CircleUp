@@ -20,6 +20,10 @@ public class CustomerUserDetails implements UserDetails {
         return user.getId();
     }
 
+    public String getFullName(){
+        return user.getFullName();
+    }
+
     @Override
     public String getUsername(){
         return user.getEmail();

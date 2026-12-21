@@ -15,8 +15,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.example.circleup.events.EventBus;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -34,6 +36,10 @@ abstract class IntegrationTest {
 
 	@Autowired
 	protected MockMvc mockMvc;
+
+	//A fake in place of the real one, so the tests need no Valkey and can check what would be published
+	@MockitoBean
+	protected EventBus eventBus;
 
 	@DynamicPropertySource
 	static void publicKey(DynamicPropertyRegistry registry) throws Exception {
@@ -55,6 +61,11 @@ abstract class IntegrationTest {
 		}
 	}
 
+	//The name each test user has in their token
+	static String nameOf(Object userId) {
+		return "User " + userId;
+	}
+
 	static String token(Object userId) {
 		return token(userId, Instant.now().plusSeconds(60), KEYS.getPrivate());
 	}
@@ -69,6 +80,7 @@ abstract class IntegrationTest {
 					.subject("member@example.com")
 					.claim("role", "MEMBER")
 					.claim("userId", userId == null ? null : userId.toString())
+					.claim("name", nameOf(userId))
 					.expirationTime(Date.from(expiresAt))
 					.build();
 			SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), claims);

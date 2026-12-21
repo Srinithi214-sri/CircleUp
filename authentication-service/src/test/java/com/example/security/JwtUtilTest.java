@@ -68,15 +68,17 @@ class JwtUtilTest {
     }
 
     @Test
-    void tokenContainsTheUserIdForOtherServices() {
+    void tokenContainsTheUserIdAndNameForOtherServices() {
         com.example.model.User user = new com.example.model.User();
         user.setId(java.util.UUID.randomUUID());
         user.setEmail("member@example.com");
+        user.setFullName("Test Member");
 
         String token = jwtUtil.generateToken(new CustomerUserDetails(user));
 
         Claims claims = Jwts.parser().verifyWith(publicKey).build().parseSignedClaims(token).getPayload();
         assertEquals(user.getId().toString(), claims.get("userId", String.class));
+        assertEquals("Test Member", claims.get("name", String.class));
     }
 
     private static void setField(Object target, String name, Object value) throws Exception {

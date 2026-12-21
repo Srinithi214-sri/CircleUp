@@ -1,52 +1,59 @@
 package com.example.exception;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-import javax.naming.AuthenticationException;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
+//Every error leaves the service in the same "problem details" format (RFC 9457) as the other services:
+//{"type": "about:blank", "title": "Conflict", "status": 409, "detail": "...", "instance": "/users/register"}
+//Extending ResponseEntityExceptionHandler does the same for Spring's own errors (bad JSON, wrong method, ...)
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(UserAlreadyExistsException.class)
-    public ResponseEntity<String> handleUserAlreadyExixtsException(UserAlreadyExistsException ex){
-        return ResponseEntity
-                .status(HttpStatus.CONFLICT)
-                .body(ex.getMessage());
+    public ProblemDetail handleUserAlreadyExistsException(UserAlreadyExistsException ex){
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    //The database's unique columns caught a duplicate that the checks in UserService missed
     @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<String> handleDataIntegrityViolationException(DataIntegrityViolationException ex){
-        return ResponseEntity
-                .status(HttpStatus.CONFLICT)
-                .body("Phone number is already registered");
+    public ProblemDetail handleDataIntegrityViolationException(DataIntegrityViolationException ex){
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Email or phone number is already registered");
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, String>> handleMethodArgumentNotValidException(MethodArgumentNotValidException e){
-        Map<String, String> map = new HashMap<>();
-        List<FieldError> errors = e.getBindingResult().getFieldErrors();
-        for(FieldError fieldError : errors){
-            map.put(fieldError.getField(), fieldError.getDefaultMessage());
+    //Wrong email or password at login (Spring Security's AuthenticationException, not the javax.naming one)
+    @ExceptionHandler(AuthenticationException.class)
+    public ProblemDetail handleAuthenticationException(AuthenticationException ex){
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+    }
+
+    //@Valid failed: also say which fields are wrong, e.g. "errors": {"email": "must be a well-formed email address"}
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
+                                                                  HttpHeaders headers,
+                                                                  HttpStatusCode status,
+                                                                  WebRequest request) {
+        Map<String, String> errors = new HashMap<>();
+        for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
+            errors.put(fieldError.getField(), fieldError.getDefaultMessage());
         }
 
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(map);
-    }
-
-    @ExceptionHandler(AuthenticationException.class)
-    public ResponseEntity<String> hanldeAuthenticationException(AuthenticationException e){
-        return ResponseEntity
-                .status(HttpStatus.FORBIDDEN)
-                .body("Invalid Username and password");
+        ProblemDetail problem = ex.getBody();
+        problem.setDetail("Some fields are invalid");
+        problem.setProperty("errors", errors);
+        return handleExceptionInternal(ex, problem, headers, status, request);
     }
 }

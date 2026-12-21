@@ -1,0 +1,6 @@
+# Only what the build needs goes into the image: no secrets, no old build output
+*
+!.mvn
+!mvnw
+!pom.xml
+!src

@@ -13,7 +13,7 @@ APISIX ── matches /users/* ──► Eureka discovery (eureka-server:8761)
   └────────────── forwards to a discovered AUTHENTICATION-SERVICE instance
 ```
 
-The current route in `apisix.yaml` matches requests under `/users/`. APISIX looks up the service named `AUTHENTICATION-SERVICE` using Eureka and load-balances across the discovered instances with `roundrobin`. The route does not define a URI rewrite, so the matched request path is forwarded as-is. Requests to `/groups` and `/groups/*` go to `GROUP-SERVICE` in the same way. Any other path has no route configured here.
+The current route in `apisix.yaml` matches requests under `/users/`. APISIX looks up the service named `AUTHENTICATION-SERVICE` using Eureka and load-balances across the discovered instances with `roundrobin`. The route does not define a URI rewrite, so the matched request path is forwarded as-is. Requests to `/groups` and `/groups/*` go to `GROUP-SERVICE`, and `/notifications` and `/notifications/*` go to `NOTIFICATION-SERVICE`, in the same way. Any other path has no route configured here.
 
 ## What the gateway checks
 
@@ -117,4 +117,4 @@ docker compose restart apisix
 
 ## Current scope
 
-This configuration exposes the APISIX HTTP listener on port `9080`. It does not configure TLS, URI rewriting, or routes beyond `/users/*` and `/groups`; those need to be added explicitly if required. The root `docker-compose.yml` also publishes the services on ports `8081` and `8082`, and requests sent there skip the gateway's checks.
+This configuration exposes the APISIX HTTP listener on port `9080`. It does not configure TLS, URI rewriting, or routes beyond `/users/*`, `/groups` and `/notifications`; those need to be added explicitly if required. The root `docker-compose.yml` also publishes the services on ports `8081`, `8082` and `8086`, and requests sent there skip the gateway's checks.

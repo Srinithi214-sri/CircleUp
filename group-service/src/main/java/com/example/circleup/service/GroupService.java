@@ -1,108 +1,230 @@
 package com.example.circleup.service;
 
+import java.security.SecureRandom;
 import java.time.LocalDate;
-import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.circleup.dto.GroupCreateRequest;
+import com.example.circleup.dto.GroupSummary;
+import com.example.circleup.dto.GroupUpdateRequest;
+import com.example.circleup.events.GroupDeletedEvent;
 import com.example.circleup.exception.AlreadyGroupMemberException;
+import com.example.circleup.exception.GroupFullException;
 import com.example.circleup.exception.GroupNotFoundException;
+import com.example.circleup.exception.GroupPermissionException;
+import com.example.circleup.exception.InvalidRoleChangeException;
+import com.example.circleup.exception.InviteNotFoundException;
 import com.example.circleup.exception.NotGroupMemberException;
-import com.example.circleup.exception.NotGroupOwnerException;
+import com.example.circleup.exception.OwnerCannotLeaveException;
+import com.example.circleup.model.GroupMember;
+import com.example.circleup.model.GroupRole;
 import com.example.circleup.model.Groups;
 import com.example.circleup.repository.GroupRepository;
 
+//The group service's own rules: who can do what in a group (see GroupRole) and how big a group can get.
+//Methods that change data are @Transactional: JPA writes every change to a loaded group or member
+//by itself when the method ends, so no save() is needed there.
 @Service
 public class GroupService {
-    private final GroupRepository groupRepository;
 
-    public GroupService(GroupRepository groupRepository) {
+    //No 0/O or 1/I, so codes are easy to read out and type
+    private static final String INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int INVITE_LENGTH = 10;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final GroupRepository groupRepository;
+    private final ApplicationEventPublisher events;
+    private final int maxMembers;
+
+    public GroupService(GroupRepository groupRepository,
+                        ApplicationEventPublisher events,
+                        @Value("${circleup.groups.max-members}") int maxMembers) {
         this.groupRepository = groupRepository;
+        this.events = events;
+        this.maxMembers = maxMembers;
     }
 
-    //Add a new group. The owner is also its first member.
-    public Groups addGroup(GroupCreateRequest groupCreateRequest, UUID ownerId) {
+    //Add a new group. The creator is its owner and first member.
+    @Transactional
+    public Groups addGroup(GroupCreateRequest groupCreateRequest, UUID ownerId, String ownerName) {
         Groups newGroup = new Groups();
-        newGroup.setGroupName(groupCreateRequest.getGroupName());
-        newGroup.setGroupDescription(groupCreateRequest.getGroupDescription());
-        newGroup.setGroupOwnerId(ownerId);
-        newGroup.getGroupMembers().add(ownerId);
+        newGroup.setGroupName(groupCreateRequest.getGroupName().trim());
+        newGroup.setGroupDescription(blankToNull(groupCreateRequest.getGroupDescription()));
+        newGroup.setInviteCode(newInviteCode());
         newGroup.setCreatedAt(LocalDate.now());
+        newGroup.addMember(ownerId, ownerName, GroupRole.OWNER);
 
-        //save() also generates the groupId
+        //save() also generates the groupId, and saves the owner's membership too (cascade)
         return groupRepository.save(newGroup);
     }
 
-    //Get all groups
-    public List<Groups> getAllGroups() {
-        return groupRepository.findAll();
+    //One page of the groups userId is a member of
+    public Page<GroupSummary> getMyGroups(UUID userId, int page, int size) {
+        return groupRepository.findSummariesForMember(userId, PageRequest.of(page, size));
     }
 
-    //Get a group by its id
+    //Get a group by its id, with no member check. Only for the other services (the gRPC endpoint).
     public Optional<Groups> getGroup(UUID groupId) {
         return groupRepository.findById(groupId);
     }
 
-    //Delete a group by its id (only the owner can do this)
+    //Get a group for one of its members. To anyone else it does not exist (404),
+    //so strangers cannot find out who is in it.
+    public Groups getGroupForMember(UUID groupId, UUID userId) {
+        Groups group = groupRepository.findById(groupId)
+                .orElseThrow(() -> new GroupNotFoundException(groupId));
+        if (!group.isMember(userId)) {
+            throw new GroupNotFoundException(groupId);
+        }
+        return group;
+    }
+
+    //Change the name and/or description (owner and admins). A field that was not sent stays the same.
+    @Transactional
+    public Groups updateGroup(UUID groupId, UUID requesterId, GroupUpdateRequest request) {
+        Groups group = findGroupForRole(groupId, requesterId, GroupRole.ADMIN, "edit the group");
+        if (request.getGroupName() != null) {
+            group.setGroupName(request.getGroupName().trim());
+        }
+        if (request.getGroupDescription() != null) {
+            group.setGroupDescription(blankToNull(request.getGroupDescription()));
+        }
+        return group;
+    }
+
+    //Delete a group (owner only). Its memberships are deleted with it (cascade).
     @Transactional
     public void deleteGroup(UUID groupId, UUID requesterId) {
-        Groups group = findGroupOwnedBy(groupId, requesterId);
+        Groups group = findGroupForRole(groupId, requesterId, GroupRole.OWNER, "delete the group");
         groupRepository.delete(group);
+
+        //Passed on to the other services once the delete is committed (see GroupEventPublisher)
+        events.publishEvent(new GroupDeletedEvent(groupId));
     }
 
-    //Change the owner of a group (only the current owner can do this)
-    //The new owner must already be a member. The old owner stays in the group as a normal member.
+    //Hand the group over (owner only). The new owner must already be a member.
+    //The old owner stays in the group as a normal member.
     @Transactional
     public Groups changeOwner(UUID groupId, UUID requesterId, UUID newOwnerId) {
-        Groups group = findGroupOwnedBy(groupId, requesterId);
+        Groups group = findGroupForRole(groupId, requesterId, GroupRole.OWNER, "hand the group over");
+        GroupMember newOwner = group.findMember(newOwnerId)
+                .orElseThrow(() -> new NotGroupMemberException(groupId, newOwnerId));
 
-        if (!group.getGroupMembers().contains(newOwnerId)) {
-            throw new NotGroupMemberException(groupId, newOwnerId);
-        }
-
-        //No save() needed: inside @Transactional, JPA writes changes to a loaded entity by itself
-        group.setGroupOwnerId(newOwnerId);
+        group.getOwner().setRole(GroupRole.MEMBER);
+        newOwner.setRole(GroupRole.OWNER);
         return group;
     }
 
-    //Join a group: adds userId to the group's members
+    //Make a member an admin, or an admin a normal member again (owner only)
     @Transactional
-    public Groups joinGroup(UUID groupId, UUID userId) {
-        Groups group = findGroup(groupId);
-
-        //add() returns false if the id was already in the set
-        if (!group.getGroupMembers().add(userId)) {
-            throw new AlreadyGroupMemberException(groupId, userId);
+    public Groups changeRole(UUID groupId, UUID requesterId, UUID memberId, GroupRole role) {
+        Groups group = findGroupForRole(groupId, requesterId, GroupRole.OWNER, "change roles");
+        if (role == GroupRole.OWNER) {
+            throw new InvalidRoleChangeException("To make someone the owner, hand the group over instead");
         }
 
-        //If the same user joins twice at the same moment, both pass the check above
-        //and the database's primary key stops the second one
-        try {
-            groupRepository.flush();
-        } catch (DataIntegrityViolationException e) {
-            throw new AlreadyGroupMemberException(groupId, userId);
+        GroupMember member = group.findMember(memberId)
+                .orElseThrow(() -> new NotGroupMemberException(groupId, memberId));
+        if (member.getRole() == GroupRole.OWNER) {
+            throw new InvalidRoleChangeException("The owner's role cannot be changed: hand the group over first");
         }
 
+        member.setRole(role);
         return group;
     }
 
-    //Finds the group, or throws GroupNotFoundException (404).
-    private Groups findGroup(UUID groupId) {
-        return groupRepository.findById(groupId)
-                .orElseThrow(() -> new GroupNotFoundException(groupId));
+    //Join a group with its invite code
+    @Transactional
+    public Groups joinGroup(String inviteCode, UUID userId, String name) {
+        //Locks the group until the transaction ends, so the checks below cannot race with another join
+        Groups group = groupRepository.findByInviteCode(inviteCode.trim().toUpperCase(Locale.ROOT))
+                .orElseThrow(InviteNotFoundException::new);
+
+        if (group.isMember(userId)) {
+            throw new AlreadyGroupMemberException(group.getGroupId(), userId);
+        }
+        if (group.getMembers().size() >= maxMembers) {
+            throw new GroupFullException(group.getGroupId(), maxMembers);
+        }
+
+        group.addMember(userId, name, GroupRole.MEMBER);
+        return group;
     }
 
-    //Finds the group and checks that requesterId is its owner.
-    private Groups findGroupOwnedBy(UUID groupId, UUID requesterId) {
-        Groups group = findGroup(groupId);
-        if (!group.getGroupOwnerId().equals(requesterId)) {
-            throw new NotGroupOwnerException(groupId, requesterId);
+    //The code people need to join (owner and admins)
+    public String getInviteCode(UUID groupId, UUID requesterId) {
+        return findGroupForRole(groupId, requesterId, GroupRole.ADMIN, "see the invite code").getInviteCode();
+    }
+
+    //A new invite code; the old one stops working (owner and admins).
+    //Useful when the code was shared with the wrong people.
+    @Transactional
+    public String renewInviteCode(UUID groupId, UUID requesterId) {
+        Groups group = findGroupForRole(groupId, requesterId, GroupRole.ADMIN, "renew the invite code");
+        group.setInviteCode(newInviteCode());
+        return group.getInviteCode();
+    }
+
+    //Remove memberId from a group. Anyone can remove themselves (leave). The owner can remove anyone else;
+    //admins can remove normal members but not other admins. The owner cannot leave: they must hand
+    //the group over first, or delete it.
+    @Transactional
+    public void removeMember(UUID groupId, UUID requesterId, UUID memberId) {
+        Groups group = getGroupForMember(groupId, requesterId);
+        GroupRole requesterRole = group.findMember(requesterId).orElseThrow().getRole();
+        GroupMember member = group.findMember(memberId)
+                .orElseThrow(() -> new NotGroupMemberException(groupId, memberId));
+
+        if (member.getRole() == GroupRole.OWNER) {
+            throw new OwnerCannotLeaveException(groupId);
+        }
+
+        boolean leaving = requesterId.equals(memberId);
+        boolean allowed = leaving
+                || requesterRole == GroupRole.OWNER
+                || (requesterRole == GroupRole.ADMIN && member.getRole() == GroupRole.MEMBER);
+        if (!allowed) {
+            throw new GroupPermissionException(groupId, "remove this member");
+        }
+
+        //orphanRemoval on Groups.members: the row is deleted from group_memberships when the transaction ends
+        group.getMembers().remove(member);
+    }
+
+    //Finds the group and checks that requesterId has at least the given role in it.
+    //Non-members get 404 as everywhere else; members without the role get 403.
+    private Groups findGroupForRole(UUID groupId, UUID requesterId, GroupRole needed, String action) {
+        Groups group = getGroupForMember(groupId, requesterId);
+        GroupRole role = group.findMember(requesterId).orElseThrow().getRole();
+        if (!role.isAtLeast(needed)) {
+            throw new GroupPermissionException(groupId, action);
         }
         return group;
+    }
+
+    //A random code no other group has. SecureRandom, so codes cannot be guessed from earlier ones.
+    private String newInviteCode() {
+        String code;
+        do {
+            StringBuilder builder = new StringBuilder(INVITE_LENGTH);
+            for (int i = 0; i < INVITE_LENGTH; i++) {
+                builder.append(INVITE_ALPHABET.charAt(RANDOM.nextInt(INVITE_ALPHABET.length())));
+            }
+            code = builder.toString();
+        } while (groupRepository.existsByInviteCode(code));
+        return code;
+    }
+
+    private static String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text.trim();
     }
 }
