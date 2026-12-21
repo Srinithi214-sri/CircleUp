@@ -138,7 +138,6 @@ class UserControllerTest {
         userDTO.setPassword("registration-password");
         userDTO.setDateOfBirth(LocalDate.of(1990, 1, 1));
         userDTO.setRegion("North");
-        userDTO.setRole(Role.MEMBER);
         return userDTO;
     }
 

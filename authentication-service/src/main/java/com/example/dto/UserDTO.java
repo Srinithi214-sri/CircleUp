@@ -1,6 +1,5 @@
 package com.example.dto;
 
-import com.example.model.Role;
 import com.example.model.User;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -41,17 +40,17 @@ public class UserDTO {
     @Size(max = 50)
     private String region;
 
-    private Role role = Role.MEMBER;
-
+    // There is no role here on purpose: otherwise anyone could register as an admin.
+    // New users get the default role from User, which is MEMBER.
     public User toUser() {
         User user = new User();
         user.setFullName(fullName);
         user.setEmail(email);
-        user.setPhoneNumber(phoneNumber);
+        // Phone numbers must be unique, but many users can have none (null)
+        user.setPhoneNumber(phoneNumber == null || phoneNumber.isBlank() ? null : phoneNumber);
         user.setPassword(password);
         user.setDateOfBirth(dateOfBirth);
         user.setRegion(region);
-        user.setRole(role == null ? Role.MEMBER : role);
         return user;
     }
 }

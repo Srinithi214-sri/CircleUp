@@ -72,6 +72,28 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  notification-service:
+    build: ./notification-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notify_db
+      SPRING_GRPC_CLIENT_CHANNEL_GROUPS_TARGET: static://group-service:9090
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    secrets:
+      - jwt_public_key
+    ports:
+      # REST only. The other services reach its gRPC port, 9091, through circleup-network.
+      - "8086:8086"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
   apisix:
     extends:
       file: api-gateway/docker-compose.yaml

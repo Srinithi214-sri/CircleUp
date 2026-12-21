@@ -27,11 +27,12 @@ public class UserService {
         if(ifAlreadyExists(userDTO.getEmail())){
             throw new UserAlreadyExistsException(userDTO.getEmail() + " email already exists");
         }
-        if(userRepository.existsByPhoneNumber(userDTO.getPhoneNumber())){
+
+        User user = userDTO.toUser();
+        if(user.getPhoneNumber() != null && userRepository.existsByPhoneNumber(user.getPhoneNumber())){
             throw new UserAlreadyExistsException("Phone number is already registered");
         }
 
-        User user = userDTO.toUser();
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         User savedUser = userRepository.save(user);
 

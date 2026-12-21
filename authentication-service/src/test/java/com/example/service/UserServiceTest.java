@@ -16,6 +16,7 @@ import java.lang.reflect.Proxy;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,7 +33,7 @@ class UserServiceTest {
                 new Class<?>[]{UserRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "existsByEmail" -> users.stream().anyMatch(user -> user.getEmail().equals(args[0]));
-                    case "existsByPhoneNumber" -> users.stream().anyMatch(user -> user.getPhoneNumber().equals(args[0]));
+                    case "existsByPhoneNumber" -> users.stream().anyMatch(user -> Objects.equals(user.getPhoneNumber(), args[0]));
                     case "save" -> {
                         User user = (User) args[0];
                         users.add(user);
@@ -74,6 +75,17 @@ class UserServiceTest {
         assertEquals(1, users.size());
     }
 
+    @Test
+    void allowsManyUsersWithoutAPhoneNumber() {
+        userService.registerUser(validUser("first@example.com", null, "password-one"));
+        userService.registerUser(validUser("second@example.com", null, "password-two"));
+        userService.registerUser(validUser("third@example.com", "", "password-three"));
+        userService.registerUser(validUser("fourth@example.com", " ", "password-four"));
+
+        assertEquals(4, users.size());
+        assertTrue(users.stream().allMatch(user -> user.getPhoneNumber() == null));
+    }
+
     private static UserDTO validUser(String email, String phone, String password) {
         UserDTO userDTO = new UserDTO();
         userDTO.setFullName("Test Member");
@@ -82,7 +94,6 @@ class UserServiceTest {
         userDTO.setPassword(password);
         userDTO.setDateOfBirth(LocalDate.of(1990, 1, 1));
         userDTO.setRegion("North");
-        userDTO.setRole(Role.MEMBER);
         return userDTO;
     }
 
