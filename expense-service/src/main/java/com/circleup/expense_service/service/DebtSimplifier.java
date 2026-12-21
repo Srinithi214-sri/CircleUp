@@ -23,10 +23,32 @@ public class DebtSimplifier {
             return result;
         }
 
+        if (groupId == null || groupId.isBlank()) {
+            throw new IllegalArgumentException("Group ID is required");
+        }
+
+        BigDecimal totalBalance = BigDecimal.ZERO;
+
+        for (Map.Entry<String, BigDecimal> entry : balances.entrySet()) {
+
+            if (entry.getKey() == null || entry.getValue() == null) {
+                throw new IllegalArgumentException(
+                        "User ID and balance cannot be null"
+                );
+            }
+
+            totalBalance = totalBalance.add(entry.getValue());
+        }
+
+        if (totalBalance.compareTo(BigDecimal.ZERO) != 0) {
+            throw new IllegalArgumentException(
+                    "Total group balances must equal zero"
+            );
+        }
+
         List<String> users = new ArrayList<>();
         List<BigDecimal> amounts = new ArrayList<>();
 
-        // Separate creditors and debtors
         List<Integer> creditors = new ArrayList<>();
         List<Integer> debtors = new ArrayList<>();
 
@@ -47,7 +69,6 @@ public class DebtSimplifier {
         int i = 0;
         int j = 0;
 
-        // Settle debts
         while (i < debtors.size() && j < creditors.size()) {
 
             int debtorIndex = debtors.get(i);
@@ -67,11 +88,15 @@ public class DebtSimplifier {
 
             result.add(simplified);
 
-            amounts.set(debtorIndex,
-                    amounts.get(debtorIndex).add(payment));
+            amounts.set(
+                    debtorIndex,
+                    amounts.get(debtorIndex).add(payment)
+            );
 
-            amounts.set(creditorIndex,
-                    amounts.get(creditorIndex).subtract(payment));
+            amounts.set(
+                    creditorIndex,
+                    amounts.get(creditorIndex).subtract(payment)
+            );
 
             if (amounts.get(debtorIndex).compareTo(BigDecimal.ZERO) == 0) {
                 i++;

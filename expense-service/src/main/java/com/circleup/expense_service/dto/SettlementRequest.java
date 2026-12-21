@@ -26,8 +26,8 @@ public class SettlementRequest {
     private BigDecimal amount;
 
     @AssertTrue(message = "Payer and receiver must be different")
-public boolean isValidPayment() {
-    return paidBy == null || paidTo == null
+     public boolean isValidPayment() {
+        return paidBy == null || paidTo == null
             || !paidBy.equals(paidTo);
 }
 }

@@ -1,30 +1,17 @@
+
 package com.circleup.expense_service.repository;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import org.springframework.stereotype.Repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
 import com.circleup.expense_service.model.Expense;
 
-@Repository
-public class ExpenseRepository {
-     private final Map<String, Expense> expenses = new HashMap<>();
+public interface ExpenseRepository extends JpaRepository<Expense, String> {
 
-    public Expense save(Expense expense) {
-        expenses.put(expense.getExpenseId(), expense);
-        return expense;
-    }
+    List<Expense> findByGroupId(String groupId);
 
-    public Optional<Expense> findById(String expenseId) {
-        return Optional.ofNullable(expenses.get(expenseId));
-    }
+    List<Expense> findByPaidBy(String paidBy);
 
-    public List<Expense> findAll() {
-        return List.copyOf(expenses.values());
-    }
-
-    public void deleteById(String expenseId) {
-        expenses.remove(expenseId);
-    }
+    List<Expense> findByGroupIdOrderByCreatedAtDesc(String groupId);
 }

@@ -1,20 +1,28 @@
+
 package com.circleup.expense_service.service;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.circleup.expense_service.dto.ExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseResponse;
+import com.circleup.expense_service.dto.ExpenseShareResponse;
 import com.circleup.expense_service.exception.ExpenseNotFoundException;
 import com.circleup.expense_service.model.Expense;
+import com.circleup.expense_service.model.ExpenseShare;
 import com.circleup.expense_service.repository.ExpenseRepository;
 
 @Service
+@Transactional
 public class ExpenseService {
-     private final ExpenseRepository expenseRepository;
+
+    private final ExpenseRepository expenseRepository;
     private final SplitCalculator splitCalculator;
 
     public ExpenseService(
@@ -23,6 +31,13 @@ public class ExpenseService {
 
         this.expenseRepository = expenseRepository;
         this.splitCalculator = splitCalculator;
+    }
+
+    // Set parent Expense for every ExpenseShare
+    private void setExpenseForShares(Expense expense) {
+        for (ExpenseShare share : expense.getShares()) {
+            share.setExpense(expense);
+        }
     }
 
     // Create an expense
@@ -47,12 +62,15 @@ public class ExpenseService {
 
         expense.setCreatedAt(LocalDateTime.now());
 
+        setExpenseForShares(expense);
+
         expenseRepository.save(expense);
 
         return convertToResponse(expense);
     }
 
     // Get an expense by ID
+    @Transactional(readOnly = true)
     public ExpenseResponse getExpenseById(String expenseId) {
 
         Expense expense = expenseRepository.findById(expenseId)
@@ -62,13 +80,12 @@ public class ExpenseService {
         return convertToResponse(expense);
     }
 
-    // Get all expenses
-    public List<ExpenseResponse> getAllExpenses() {
+    // Get all expenses with pagination
+    @Transactional(readOnly = true)
+    public Page<ExpenseResponse> getAllExpenses(Pageable pageable) {
 
-        return expenseRepository.findAll()
-                .stream()
-                .map(this::convertToResponse)
-                .toList();
+        return expenseRepository.findAll(pageable)
+                .map(this::convertToResponse);
     }
 
     // Update an expense
@@ -86,13 +103,19 @@ public class ExpenseService {
         expense.setPaidBy(request.getPaidBy());
         expense.setSplitType(request.getSplitType());
 
-        expense.setShares(
+        List<ExpenseShare> newShares =
                 splitCalculator.calculateSplit(
                         request.getAmount(),
                         request.getSplitType(),
                         request.getShares()
-                )
-        );
+                );
+
+        expense.getShares().clear();
+
+        for (ExpenseShare share : newShares) {
+            share.setExpense(expense);
+            expense.getShares().add(share);
+        }
 
         expenseRepository.save(expense);
 
@@ -109,8 +132,8 @@ public class ExpenseService {
         expenseRepository.deleteById(expenseId);
     }
 
-    // Convert Expense model into ExpenseResponse DTO
-    private ExpenseResponse convertToResponse (Expense expense) {
+    // Convert Expense entity into ExpenseResponse DTO
+    private ExpenseResponse convertToResponse(Expense expense) {
 
         ExpenseResponse response = new ExpenseResponse();
 
@@ -120,7 +143,23 @@ public class ExpenseService {
         response.setAmount(expense.getAmount());
         response.setPaidBy(expense.getPaidBy());
         response.setSplitType(expense.getSplitType());
-        response.setShares(expense.getShares());
+
+        List<ExpenseShareResponse> shareResponses =
+                expense.getShares()
+                        .stream()
+                        .map(share -> {
+                            ExpenseShareResponse shareResponse =
+                                    new ExpenseShareResponse();
+
+                            shareResponse.setUserId(share.getUserId());
+                            shareResponse.setAmount(share.getAmount());
+                            shareResponse.setPercentage(share.getPercentage());
+
+                            return shareResponse;
+                        })
+                        .toList();
+
+        response.setShares(shareResponses);
         response.setCreatedAt(expense.getCreatedAt());
 
         return response;

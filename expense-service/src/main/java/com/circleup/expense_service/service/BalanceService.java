@@ -1,3 +1,4 @@
+
 package com.circleup.expense_service.service;
 
 import java.math.BigDecimal;
@@ -6,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import com.circleup.expense_service.dto.DebtResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
@@ -32,65 +35,81 @@ public class BalanceService {
         this.settlementRepository = settlementRepository;
     }
 
+    @Transactional(readOnly = true)
     public List<Expense> getGroupExpenses(String groupId) {
 
-        return expenseRepository.findAll()
-                .stream()
-                .filter(expense -> expense.getGroupId().equals(groupId))
-                .toList();
+        validateGroupId(groupId);
+
+        return expenseRepository.findByGroupId(groupId);
     }
-   public Map<String, BigDecimal> calculateBalances(String groupId) {
 
-    List<Expense> expenses = getGroupExpenses(groupId);
+    @Transactional(readOnly = true)
+    public Map<String, BigDecimal> calculateBalances(String groupId) {
 
-    Map<String, BigDecimal> balances = new HashMap<>();
+        validateGroupId(groupId);
 
-    for (Expense expense : expenses) {
+        List<Expense> expenses =
+                expenseRepository.findByGroupId(groupId);
 
-        // Add the full amount to the person who paid
-        balances.merge(
-                expense.getPaidBy(),
-                expense.getAmount(),
-                BigDecimal::add
-        );
+        Map<String, BigDecimal> balances = new HashMap<>();
 
-        // Subtract each participant's share
-        for (ExpenseShare share : expense.getShares()) {
+        for (Expense expense : expenses) {
 
             balances.merge(
-                    share.getUserId(),
-                    share.getAmount().negate(),
+                    expense.getPaidBy(),
+                    expense.getAmount(),
                     BigDecimal::add
             );
+
+            for (ExpenseShare share : expense.getShares()) {
+
+                balances.merge(
+                        share.getUserId(),
+                        share.getAmount().negate(),
+                        BigDecimal::add
+                );
+            }
+        }
+
+        List<Settlement> settlements =
+                settlementRepository.findByGroupId(groupId);
+
+        for (Settlement settlement : settlements) {
+
+            if (settlement.getStatus() == SettlementStatus.COMPLETED) {
+
+                balances.merge(
+                        settlement.getPaidBy(),
+                        settlement.getAmount(),
+                        BigDecimal::add
+                );
+
+                balances.merge(
+                        settlement.getPaidTo(),
+                        settlement.getAmount().negate(),
+                        BigDecimal::add
+                );
+            }
+        }
+
+        return balances;
+    }
+
+    @Transactional(readOnly = true)
+    public List<DebtResponse> getSimplifiedDebts(String groupId) {
+
+        validateGroupId(groupId);
+
+        Map<String, BigDecimal> balances =
+                calculateBalances(groupId);
+
+        return debtSimplifier.simplifyDebts(groupId, balances);
+    }
+
+    private void validateGroupId(String groupId) {
+
+        if (!StringUtils.hasText(groupId)) {
+            throw new IllegalArgumentException("Group ID is required");
         }
     }
-    // Consider completed settlements
-List<Settlement> settlements = settlementRepository.findAll();
-
-for (Settlement settlement : settlements) {
-
-    if (settlement.getGroupId().equals(groupId)
-            && settlement.getStatus() == SettlementStatus.COMPLETED) {
-
-        // The person who paid moves closer to zero debt
-        balances.merge(
-                settlement.getPaidBy(),
-                settlement.getAmount(),
-                BigDecimal::add
-        );
-
-        // The person who received payment moves closer to zero credit
-        balances.merge(
-                settlement.getPaidTo(),
-                settlement.getAmount().negate(),
-                BigDecimal::add
-        );
-    }
-}
-    return balances;
-}
-   public List<DebtResponse> getSimplifiedDebts(String groupId) {
-    Map<String, BigDecimal> balances = calculateBalances(groupId);
-    return debtSimplifier.simplifyDebts(groupId, balances);
-}
 }

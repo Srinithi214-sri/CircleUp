@@ -72,6 +72,30 @@ services:
       - circleup-network
     restart: unless-stopped
 
+
+  expense-service:
+    build:
+      context: ./expense-service
+      dockerfile: Dockerfile
+    container_name: circleup-expense-service
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/expenses_db
+      DB_USERNAME: circleup
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+    secrets:
+      # Only the public key: this service can check tokens but not create them
+      - jwt_public_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+
   apisix:
     extends:
       file: api-gateway/docker-compose.yaml

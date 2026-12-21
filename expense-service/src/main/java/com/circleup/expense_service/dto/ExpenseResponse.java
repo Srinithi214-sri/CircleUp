@@ -5,7 +5,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import com.circleup.expense_service.enums.SplitType;
-import com.circleup.expense_service.model.ExpenseShare;
+
 import lombok.Getter;
 import lombok.Setter;
 
@@ -18,6 +18,6 @@ public class ExpenseResponse {
     private BigDecimal amount;
     private String paidBy;
     private SplitType splitType;
-    private List<ExpenseShare> shares;
+    private List<ExpenseShareResponse> shares;
     private LocalDateTime createdAt;
 }
