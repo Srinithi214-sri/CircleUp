@@ -35,9 +35,11 @@ public class JwtUtil {
                 .expiration(new Date(System.currentTimeMillis() + expiration))
                 .signWith(privateKey, Jwts.SIG.RS256);
 
-        // The other services use this id to know who is making the request
+        // The other services use this id to know who is making the request,
+        // and the name to show them to other people (for example in a group's member list)
         if (userDetails instanceof CustomerUserDetails customerUserDetails) {
             token.claim("userId", customerUserDetails.getId().toString());
+            token.claim("name", customerUserDetails.getFullName());
         }
         return token.compact();
     }

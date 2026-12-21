@@ -80,4 +80,14 @@ routes:
       service_name: GROUP-SERVICE
       discovery_type: eureka
       type: roundrobin
+
+  - id: notification-service
+    uris:
+      - /notifications
+      - /notifications/*
+    plugin_config_id: logged-in
+    upstream:
+      service_name: NOTIFICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
 #END
