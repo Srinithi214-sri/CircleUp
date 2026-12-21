@@ -2,6 +2,7 @@ package com.example.controller;
 
 import com.example.dto.LoginUserDTO;
 import com.example.dto.UserDTO;
+import com.example.exception.GlobalExceptionHandler;
 import com.example.exception.UserAlreadyExistsException;
 import com.example.model.Role;
 import com.example.model.User;
@@ -15,6 +16,9 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -25,6 +29,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class UserControllerTest {
 
@@ -32,6 +40,7 @@ class UserControllerTest {
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private UserController userController;
     private PublicKey jwtPublicKey;
+    private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -84,6 +93,37 @@ class UserControllerTest {
         setField(userController, "userService", userService);
         setField(userController, "authenticationManager", authenticationManager);
         setField(userController, "jwtUtil", jwtUtil);
+
+        //Sends real HTTP requests to the controller, with the error handler, but without starting the app
+        mockMvc = MockMvcBuilders.standaloneSetup(userController)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    @Test
+    void errorsUseTheProblemDetailsFormat() throws Exception {
+        String body = """
+                {"fullName": "Test Member", "email": "member@example.com", "password": "registration-password",
+                 "dateOfBirth": "1990-01-01", "region": "North"}""";
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value("member@example.com email already exists"));
+
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON).content("{\"email\": \"nope\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors.email").exists())
+                .andExpect(jsonPath("$.errors.fullName").exists());
+
+        mockMvc.perform(post("/users/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"member@example.com\", \"password\": \"wrong-password\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Invalid email or password"));
     }
 
     @Test
