@@ -2,6 +2,7 @@ package com.example.controller;
 
 import com.example.dto.EventRequest;
 import com.example.dto.EventResponse;
+import com.example.response.ApiResponse;
 import com.example.service.EventService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -19,38 +20,41 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/events")
 @RequiredArgsConstructor
 public class EventController {
     private final EventService eventService;
 
-    @PostMapping
-    public ResponseEntity<EventResponse> createEvent(
-            @Valid @RequestBody EventRequest request) {
-        EventResponse response = eventService.createEvent(request);
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+    @PostMapping("/groups/{groupId}/events")
+    public ResponseEntity<ApiResponse<EventResponse>> createEvent(
+            @PathVariable UUID groupId, @Valid @RequestBody EventRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Event created successfully", eventService.createEvent(groupId, request)));
     }
 
-    @GetMapping
-    public ResponseEntity<List<EventResponse>> getAllEvents() {
-        return ResponseEntity.ok(eventService.getAllEvents());
+    @GetMapping("/groups/{groupId}/events")
+    public ResponseEntity<ApiResponse<List<EventResponse>>> getGroupEvents(@PathVariable UUID groupId) {
+        return ResponseEntity.ok(ApiResponse.success("Group events retrieved successfully",
+                eventService.getEventsByGroup(groupId)));
     }
 
-    @GetMapping("/{eventId}")
-    public ResponseEntity<EventResponse> getEventById(@PathVariable UUID eventId) {
-        return ResponseEntity.ok(eventService.getEventById(eventId));
+    @GetMapping("/events/my-events")
+    public ResponseEntity<ApiResponse<List<EventResponse>>> getMyEvents() {
+        return ResponseEntity.ok(ApiResponse.success("Your events retrieved successfully", eventService.getMyEvents()));
     }
 
-    @PutMapping("/{eventId}")
-    public ResponseEntity<EventResponse> updateEvent(
-            @PathVariable UUID eventId,
-            @Valid @RequestBody EventRequest request) {
-        return ResponseEntity.ok(eventService.updateEvent(eventId, request));
+    @GetMapping("/events/{eventId}")
+    public ResponseEntity<ApiResponse<EventResponse>> getEvent(@PathVariable UUID eventId) {
+        return ResponseEntity.ok(ApiResponse.success("Event retrieved successfully", eventService.getEventById(eventId)));
     }
 
-    @DeleteMapping("/{eventId}")
+    @PutMapping("/events/{eventId}")
+    public ResponseEntity<ApiResponse<EventResponse>> updateEvent(
+            @PathVariable UUID eventId, @Valid @RequestBody EventRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Event updated successfully",
+                eventService.updateEvent(eventId, request)));
+    }
+
+    @DeleteMapping("/events/{eventId}")
     public ResponseEntity<Void> deleteEvent(@PathVariable UUID eventId) {
         eventService.deleteEvent(eventId);
         return ResponseEntity.noContent().build();

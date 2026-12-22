@@ -9,6 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -33,7 +34,7 @@ public class EventRsvp {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID rsvpId;
 
-    @ManyToOne(optional = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "event_id", nullable = false)
     private Event event;
 
@@ -59,5 +60,17 @@ public class EventRsvp {
     @PreUpdate
     void updateTimestamp() {
         updatedAt = LocalDateTime.now();
+    }
+
+    public static EventRsvp create(Event event, UUID userId, RsvpStatus status) {
+        EventRsvp rsvp = new EventRsvp();
+        rsvp.event = event;
+        rsvp.userId = userId;
+        rsvp.status = status;
+        return rsvp;
+    }
+
+    public void changeStatus(RsvpStatus status) {
+        this.status = status;
     }
 }
