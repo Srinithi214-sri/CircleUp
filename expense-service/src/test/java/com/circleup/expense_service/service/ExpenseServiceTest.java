@@ -1,6 +1,7 @@
 package com.circleup.expense_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
@@ -10,10 +11,12 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -34,6 +37,8 @@ import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.dto.ExpenseShareRequest;
 import com.circleup.expense_service.dto.ExpenseShareResponse;
 import com.circleup.expense_service.enums.SplitType;
+import com.circleup.expense_service.exception.ExpenseNotFoundException;
+import com.circleup.expense_service.exception.RecordChangedException;
 import com.circleup.expense_service.model.Expense;
 import com.circleup.expense_service.model.ExpenseShare;
 import com.circleup.expense_service.repository.ExpenseRepository;
@@ -43,6 +48,11 @@ class ExpenseServiceTest {
 
     private static final String GROUP_ID = "group-1";
     private static final String EXPENSE_ID = "expense-1";
+    private static final UUID CREATOR = UUID.fromString("3f2b8c1e-4d5a-4e6f-9a7b-1c2d3e4f5a6b");
+    private static final LocalDate EXPENSE_DATE = LocalDate.of(2026, 12, 1);
+
+    /** What a permission check would have seen for storedExpense(EXPENSE_ID, ...). */
+    private static final ExpenseAccess STORED_ACCESS = new ExpenseAccess(EXPENSE_ID, GROUP_ID, CREATOR);
 
     @Mock
     private ExpenseRepository expenseRepository;
@@ -81,6 +91,7 @@ class ExpenseServiceTest {
         request.setGroupId(GROUP_ID);
         request.setDescription(description);
         request.setAmount(bd(amount));
+        request.setExpenseDate(EXPENSE_DATE);
         request.setPaidBy(paidBy);
         request.setSplitType(splitType);
         request.setShares(shares);
@@ -104,6 +115,7 @@ class ExpenseServiceTest {
         expense.setPaidBy("bob");
         expense.setSplitType(SplitType.EXACT);
         expense.setCreatedAt(createdAt);
+        expense.setCreatedBy(CREATOR);
 
         List<ExpenseShare> shares = new ArrayList<>();
         shares.add(new ExpenseShare(1L, expense, "alice", bd("20.00"), null));
@@ -128,7 +140,7 @@ class ExpenseServiceTest {
         void createsAndSavesExpense() {
             LocalDateTime before = LocalDateTime.now();
 
-            ExpenseResponse response = expenseService.createExpense(equalDinnerRequest());
+            ExpenseResponse response = expenseService.createExpense(equalDinnerRequest(), CREATOR);
 
             LocalDateTime after = LocalDateTime.now();
             Expense saved = captureSavedExpense();
@@ -140,15 +152,24 @@ class ExpenseServiceTest {
             assertThat(saved.getPaidBy()).isEqualTo("alice");
             assertThat(saved.getSplitType()).isEqualTo(SplitType.EQUAL);
             assertThat(saved.getCreatedAt()).isBetween(before, after);
+            assertThat(saved.getCreatedBy()).isEqualTo(CREATOR);
 
             assertThat(response.getExpenseId()).isEqualTo(saved.getExpenseId());
             verifyNoMoreInteractions(expenseRepository);
         }
 
         @Test
+        void creatorIsRequired() {
+            assertThatThrownBy(() -> expenseService.createExpense(equalDinnerRequest(), null))
+                    .isInstanceOf(NullPointerException.class);
+
+            verify(expenseRepository, never()).save(any());
+        }
+
+        @Test
         void generatesValidUuidPerExpense() {
-            ExpenseResponse first = expenseService.createExpense(equalDinnerRequest());
-            ExpenseResponse second = expenseService.createExpense(equalDinnerRequest());
+            ExpenseResponse first = expenseService.createExpense(equalDinnerRequest(), CREATOR);
+            ExpenseResponse second = expenseService.createExpense(equalDinnerRequest(), CREATOR);
 
             assertThat(first.getExpenseId())
                     .matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -157,7 +178,7 @@ class ExpenseServiceTest {
 
         @Test
         void equalSplitIsCalculatedAndLinkedToParent() {
-            expenseService.createExpense(equalDinnerRequest());
+            expenseService.createExpense(equalDinnerRequest(), CREATOR);
 
             Expense saved = captureSavedExpense();
 
@@ -175,7 +196,7 @@ class ExpenseServiceTest {
         void exactSplitKeepsRequestedAmounts() {
             expenseService.createExpense(request("Hotel", "250.00", "bob", SplitType.EXACT, List.of(
                     shareRequest("alice", "100.00", null),
-                    shareRequest("bob", "150.00", null))));
+                    shareRequest("bob", "150.00", null))), CREATOR);
 
             Expense saved = captureSavedExpense();
 
@@ -193,7 +214,7 @@ class ExpenseServiceTest {
                     request("Groceries", "80.00", "carol", SplitType.PERCENTAGE, List.of(
                             shareRequest("alice", null, "25"),
                             shareRequest("bob", null, "25"),
-                            shareRequest("carol", null, "50"))));
+                            shareRequest("carol", null, "50"))), CREATOR);
 
             Expense saved = captureSavedExpense();
 
@@ -216,7 +237,7 @@ class ExpenseServiceTest {
 
         @Test
         void responseMirrorsSavedEntity() {
-            ExpenseResponse response = expenseService.createExpense(equalDinnerRequest());
+            ExpenseResponse response = expenseService.createExpense(equalDinnerRequest(), CREATOR);
 
             Expense saved = captureSavedExpense();
 
@@ -232,6 +253,76 @@ class ExpenseServiceTest {
                             tuple("alice", bd("33.33")),
                             tuple("bob", bd("33.33")),
                             tuple("carol", bd("33.34")));
+        }
+    }
+
+    // ---------- date, note and category ----------
+
+    @Nested
+    class DateNoteAndCategory {
+
+        @Test
+        void areStoredAndReturnedOnCreate() {
+            ExpenseRequest request = equalDinnerRequest();
+            request.setExpenseDate(LocalDate.of(2026, 11, 28));
+            request.setNote("Birthday dinner");
+            request.setCategory("Food");
+
+            ExpenseResponse response = expenseService.createExpense(request, CREATOR);
+
+            Expense saved = captureSavedExpense();
+            assertThat(saved.getExpenseDate()).isEqualTo(LocalDate.of(2026, 11, 28));
+            assertThat(saved.getNote()).isEqualTo("Birthday dinner");
+            assertThat(saved.getCategory()).isEqualTo("Food");
+            assertThat(response.getExpenseDate()).isEqualTo(LocalDate.of(2026, 11, 28));
+            assertThat(response.getNote()).isEqualTo("Birthday dinner");
+            assertThat(response.getCategory()).isEqualTo("Food");
+        }
+
+        @Test
+        void noteAndCategoryAreOptional() {
+            ExpenseResponse response = expenseService.createExpense(equalDinnerRequest(), CREATOR);
+
+            Expense saved = captureSavedExpense();
+            assertThat(saved.getExpenseDate()).isEqualTo(EXPENSE_DATE);
+            assertThat(saved.getNote()).isNull();
+            assertThat(saved.getCategory()).isNull();
+            assertThat(response.getNote()).isNull();
+            assertThat(response.getCategory()).isNull();
+        }
+
+        @Test
+        void areReplacedOnUpdate() {
+            Expense existing = storedExpense(EXPENSE_ID, LocalDateTime.of(2026, 11, 30, 9, 0));
+            existing.setExpenseDate(LocalDate.of(2026, 11, 30));
+            existing.setNote("old note");
+            existing.setCategory("Travel");
+            when(expenseRepository.findById(EXPENSE_ID)).thenReturn(Optional.of(existing));
+
+            ExpenseRequest update = equalDinnerRequest();
+            update.setExpenseDate(LocalDate.of(2026, 12, 2));
+            update.setNote(null);
+            update.setCategory("Food");
+
+            ExpenseResponse response = expenseService.updateExpense(EXPENSE_ID, update, STORED_ACCESS);
+
+            assertThat(existing.getExpenseDate()).isEqualTo(LocalDate.of(2026, 12, 2));
+            assertThat(existing.getNote()).isNull();
+            assertThat(existing.getCategory()).isEqualTo("Food");
+            assertThat(response.getExpenseDate()).isEqualTo(LocalDate.of(2026, 12, 2));
+            assertThat(response.getCategory()).isEqualTo("Food");
+        }
+
+        @Test
+        void anOlderExpenseWithoutADateIsReturnedWithANullDate() {
+            // expenses stored before Flyway V3 have no date; nothing is made up for them
+            when(expenseRepository.findById(EXPENSE_ID))
+                    .thenReturn(Optional.of(storedExpense(EXPENSE_ID, LocalDateTime.of(2026, 1, 5, 9, 0))));
+
+            ExpenseResponse response = expenseService.getExpenseById(EXPENSE_ID);
+
+            assertThat(response.getExpenseDate()).isNull();
+            assertThat(response.getCreatedAt()).isEqualTo(LocalDateTime.of(2026, 1, 5, 9, 0));
         }
     }
 
@@ -277,20 +368,20 @@ class ExpenseServiceTest {
         }
     }
 
-    // ---------- get all ----------
+    // ---------- group history ----------
 
     @Nested
-    class GetAllExpenses {
+    class GetGroupExpenses {
 
         @Test
         void returnsMappedPageWithPaginationMetadata() {
-            Pageable pageable = PageRequest.of(1, 2, Sort.by(Sort.Direction.DESC, "createdAt"));
+            Pageable pageable = PageRequest.of(1, 2);
             Expense newer = storedExpense("expense-3", LocalDateTime.of(2026, 12, 3, 10, 0));
             Expense older = storedExpense("expense-2", LocalDateTime.of(2026, 12, 2, 10, 0));
-            when(expenseRepository.findAll(pageable))
+            when(expenseRepository.findGroupHistory(GROUP_ID, pageable))
                     .thenReturn(new PageImpl<>(List.of(newer, older), pageable, 5));
 
-            Page<ExpenseResponse> page = expenseService.getAllExpenses(pageable);
+            Page<ExpenseResponse> page = expenseService.getGroupExpenses(GROUP_ID, pageable);
 
             assertThat(page.getNumber()).isEqualTo(1);
             assertThat(page.getSize()).isEqualTo(2);
@@ -305,16 +396,16 @@ class ExpenseServiceTest {
             assertThat(page.getContent())
                     .allSatisfy(r -> assertThat(r.getShares()).hasSize(2));
 
-            verify(expenseRepository).findAll(pageable);
+            verify(expenseRepository).findGroupHistory(GROUP_ID, pageable);
             verifyNoMoreInteractions(expenseRepository);
         }
 
         @Test
-        void emptyPageIsReturnedWhenNoExpenses() {
+        void emptyPageIsReturnedWhenTheGroupHasNoExpenses() {
             Pageable pageable = PageRequest.of(0, 10);
-            when(expenseRepository.findAll(pageable)).thenReturn(Page.empty(pageable));
+            when(expenseRepository.findGroupHistory(GROUP_ID, pageable)).thenReturn(Page.empty(pageable));
 
-            Page<ExpenseResponse> page = expenseService.getAllExpenses(pageable);
+            Page<ExpenseResponse> page = expenseService.getGroupExpenses(GROUP_ID, pageable);
 
             assertThat(page.getContent()).isEmpty();
             assertThat(page.getTotalElements()).isZero();
@@ -337,11 +428,12 @@ class ExpenseServiceTest {
                     shareRequest("alice", null, "50"),
                     shareRequest("carol", null, "50")));
 
-            ExpenseResponse response = expenseService.updateExpense(EXPENSE_ID, update);
+            ExpenseResponse response = expenseService.updateExpense(EXPENSE_ID, update, STORED_ACCESS);
 
             Expense saved = captureSavedExpense();
 
             assertThat(saved).isSameAs(existing);
+            assertThat(saved.getCreatedBy()).isEqualTo(CREATOR);
             assertThat(saved.getExpenseId()).isEqualTo(EXPENSE_ID);
             assertThat(saved.getDescription()).isEqualTo("Taxi + tip");
             assertThat(saved.getAmount()).isEqualByComparingTo("90.00");
@@ -375,12 +467,46 @@ class ExpenseServiceTest {
             when(expenseRepository.findById(EXPENSE_ID))
                     .thenReturn(Optional.of(storedExpense(EXPENSE_ID, LocalDateTime.now())));
 
-            expenseService.updateExpense(EXPENSE_ID, equalDinnerRequest());
+            expenseService.updateExpense(EXPENSE_ID, equalDinnerRequest(), STORED_ACCESS);
 
             InOrder order = inOrder(expenseRepository);
             order.verify(expenseRepository).findById(EXPENSE_ID);
             order.verify(expenseRepository).save(any(Expense.class));
             verifyNoMoreInteractions(expenseRepository);
+        }
+
+        @Test
+        void missingExpenseIsNotFound() {
+            when(expenseRepository.findById(EXPENSE_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() ->
+                    expenseService.updateExpense(EXPENSE_ID, equalDinnerRequest(), STORED_ACCESS))
+                    .isInstanceOf(ExpenseNotFoundException.class);
+            verify(expenseRepository, never()).save(any());
+        }
+
+        @Test
+        void groupChangedSinceTheCheckIsRejectedWithoutSaving() {
+            Expense moved = storedExpense(EXPENSE_ID, LocalDateTime.now());
+            moved.setGroupId("other-group");
+            when(expenseRepository.findById(EXPENSE_ID)).thenReturn(Optional.of(moved));
+
+            assertThatThrownBy(() ->
+                    expenseService.updateExpense(EXPENSE_ID, equalDinnerRequest(), STORED_ACCESS))
+                    .isInstanceOf(RecordChangedException.class);
+            verify(expenseRepository, never()).save(any());
+        }
+
+        @Test
+        void creatorChangedSinceTheCheckIsRejectedWithoutSaving() {
+            Expense changed = storedExpense(EXPENSE_ID, LocalDateTime.now());
+            changed.setCreatedBy(UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"));
+            when(expenseRepository.findById(EXPENSE_ID)).thenReturn(Optional.of(changed));
+
+            assertThatThrownBy(() ->
+                    expenseService.updateExpense(EXPENSE_ID, equalDinnerRequest(), STORED_ACCESS))
+                    .isInstanceOf(RecordChangedException.class);
+            verify(expenseRepository, never()).save(any());
         }
     }
 
@@ -394,13 +520,64 @@ class ExpenseServiceTest {
             when(expenseRepository.findById(EXPENSE_ID))
                     .thenReturn(Optional.of(storedExpense(EXPENSE_ID, LocalDateTime.now())));
 
-            expenseService.deleteExpense(EXPENSE_ID);
+            expenseService.deleteExpense(EXPENSE_ID, STORED_ACCESS);
 
             InOrder order = inOrder(expenseRepository);
             order.verify(expenseRepository).findById(EXPENSE_ID);
             order.verify(expenseRepository).deleteById(EXPENSE_ID);
             verify(expenseRepository, never()).save(any());
             verifyNoMoreInteractions(expenseRepository);
+        }
+
+        @Test
+        void missingExpenseIsNotFound() {
+            when(expenseRepository.findById(EXPENSE_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> expenseService.deleteExpense(EXPENSE_ID, STORED_ACCESS))
+                    .isInstanceOf(ExpenseNotFoundException.class);
+            verify(expenseRepository, never()).deleteById(any());
+        }
+
+        @Test
+        void changedSinceTheCheckIsRejectedWithoutDeleting() {
+            Expense moved = storedExpense(EXPENSE_ID, LocalDateTime.now());
+            moved.setGroupId("other-group");
+            when(expenseRepository.findById(EXPENSE_ID)).thenReturn(Optional.of(moved));
+
+            assertThatThrownBy(() -> expenseService.deleteExpense(EXPENSE_ID, STORED_ACCESS))
+                    .isInstanceOf(RecordChangedException.class);
+            verify(expenseRepository, never()).deleteById(any());
+        }
+    }
+
+    // ---------- access information ----------
+
+    @Nested
+    class FindExpenseAccess {
+
+        @Test
+        void returnsGroupAndCreator() {
+            when(expenseRepository.findById(EXPENSE_ID))
+                    .thenReturn(Optional.of(storedExpense(EXPENSE_ID, LocalDateTime.now())));
+
+            assertThat(expenseService.findExpenseAccess(EXPENSE_ID)).contains(STORED_ACCESS);
+        }
+
+        @Test
+        void expenseWithoutRecordedCreatorHasNullCreator() {
+            Expense historical = storedExpense(EXPENSE_ID, LocalDateTime.now());
+            historical.setCreatedBy(null);
+            when(expenseRepository.findById(EXPENSE_ID)).thenReturn(Optional.of(historical));
+
+            assertThat(expenseService.findExpenseAccess(EXPENSE_ID))
+                    .contains(new ExpenseAccess(EXPENSE_ID, GROUP_ID, null));
+        }
+
+        @Test
+        void missingExpenseIsEmpty() {
+            when(expenseRepository.findById(EXPENSE_ID)).thenReturn(Optional.empty());
+
+            assertThat(expenseService.findExpenseAccess(EXPENSE_ID)).isEmpty();
         }
     }
 }

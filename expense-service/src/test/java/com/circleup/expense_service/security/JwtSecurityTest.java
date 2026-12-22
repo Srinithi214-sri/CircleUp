@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -59,9 +60,8 @@ import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
-import com.circleup.expense_service.service.BalanceService;
-import com.circleup.expense_service.service.ExpenseService;
-import com.circleup.expense_service.service.SettlementService;
+import com.circleup.expense_service.service.ExpenseAccessService;
+import com.circleup.expense_service.service.SettlementAccessService;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 
@@ -69,13 +69,17 @@ import com.nimbusds.jwt.PlainJWT;
 @Import(SecurityConfiguration.class)
 class JwtSecurityTest {
 
+    private static final String GROUP_ID = "0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69";
+    private static final String ALICE = "1c7a4b63-2e3f-4d4c-9b0a-2f3e4d5c6b7a";
+    private static final String BOB = "2d8b5c74-3f40-4e5d-8c1b-3a4f5e6d7c8b";
+
     private static final String EXPENSE_JSON = """
-            {"groupId":"group-1","description":"Dinner","amount":90.00,"paidBy":"alice",
-             "splitType":"EQUAL","shares":[{"userId":"alice"},{"userId":"bob"}]}
-            """;
+            {"groupId":"%s","description":"Dinner","amount":90.00,"expenseDate":"2026-11-30","paidBy":"%s",
+             "splitType":"EQUAL","shares":[{"userId":"%s"},{"userId":"%s"}]}
+            """.formatted(GROUP_ID, ALICE, ALICE, BOB);
     private static final String SETTLEMENT_JSON = """
-            {"groupId":"group-1","paidBy":"bob","paidTo":"alice","amount":10.00}
-            """;
+            {"groupId":"%s","paidBy":"%s","paidTo":"%s","amount":10.00}
+            """.formatted(GROUP_ID, BOB, ALICE);
 
     @DynamicPropertySource
     static void jwtPublicKey(DynamicPropertyRegistry registry) {
@@ -92,13 +96,10 @@ class JwtSecurityTest {
     private JwtAuthenticationConverter jwtAuthenticationConverter;
 
     @MockitoBean
-    private ExpenseService expenseService;
+    private ExpenseAccessService expenseService;
 
     @MockitoBean
-    private BalanceService balanceService;
-
-    @MockitoBean
-    private SettlementService settlementService;
+    private SettlementAccessService settlementService;
 
     @AfterEach
     void clearContext() {
@@ -110,22 +111,22 @@ class JwtSecurityTest {
         return Stream.of(
                 post("/api/expenses").contentType(MediaType.APPLICATION_JSON).content(EXPENSE_JSON),
                 get("/api/expenses/expense-1"),
-                get("/api/expenses"),
+                get("/api/expenses/group/" + GROUP_ID),
                 put("/api/expenses/expense-1").contentType(MediaType.APPLICATION_JSON).content(EXPENSE_JSON),
                 delete("/api/expenses/expense-1"),
-                get("/api/expenses/group/group-1/debts"),
+                get("/api/expenses/group/" + GROUP_ID + "/balances"),
+                get("/api/expenses/group/" + GROUP_ID + "/debts"),
                 post("/api/settlements").contentType(MediaType.APPLICATION_JSON).content(SETTLEMENT_JSON),
                 get("/api/settlements/settlement-1"),
-                get("/api/settlements"),
-                patch("/api/settlements/settlement-1/status").param("status", "COMPLETED"),
-                delete("/api/settlements/settlement-1"));
+                get("/api/settlements/group/" + GROUP_ID),
+                patch("/api/settlements/settlement-1/status").param("status", "COMPLETED"));
     }
 
     private void assertUnauthorized(String authorizationHeader) throws Exception {
-        mockMvc.perform(get("/api/settlements").header(HttpHeaders.AUTHORIZATION, authorizationHeader))
+        mockMvc.perform(get("/api/settlements/settlement-1").header(HttpHeaders.AUTHORIZATION, authorizationHeader))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("Bearer")));
-        verifyNoInteractions(expenseService, balanceService, settlementService);
+        verifyNoInteractions(expenseService, settlementService);
     }
 
     // ---------- valid tokens ----------
@@ -137,14 +138,14 @@ class JwtSecurityTest {
         void validRs256TokenIsAcceptedForExpenseApi() throws Exception {
             ExpenseResponse response = new ExpenseResponse();
             response.setExpenseId("expense-1");
-            when(expenseService.getExpenseById("expense-1")).thenReturn(response);
+            when(expenseService.getExpenseById(eq("expense-1"), any(Caller.class))).thenReturn(response);
 
             mockMvc.perform(get("/api/expenses/expense-1")
                             .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.validToken())))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.expenseId").value("expense-1"));
 
-            verify(expenseService).getExpenseById("expense-1");
+            verify(expenseService).getExpenseById(eq("expense-1"), any(Caller.class));
         }
 
         @Test
@@ -152,7 +153,8 @@ class JwtSecurityTest {
             SettlementResponse response = new SettlementResponse();
             response.setSettlementId("settlement-1");
             response.setStatus(SettlementStatus.COMPLETED);
-            when(settlementService.updateSettlementStatus("settlement-1", SettlementStatus.COMPLETED))
+            when(settlementService.updateSettlementStatus(
+                    eq("settlement-1"), eq(SettlementStatus.COMPLETED), any(Caller.class)))
                     .thenReturn(response);
 
             mockMvc.perform(patch("/api/settlements/settlement-1/status")
@@ -165,30 +167,30 @@ class JwtSecurityTest {
         @ParameterizedTest
         @MethodSource("com.circleup.expense_service.security.JwtSecurityTest#protectedEndpoints")
         void everyProtectedEndpointPassesSecurityWithValidToken(RequestBuilder request) throws Exception {
-            when(expenseService.getAllExpenses(any(Pageable.class))).thenReturn(Page.empty());
+            when(expenseService.getGroupExpenses(eq(GROUP_ID), any(Pageable.class), any(Caller.class))).thenReturn(Page.empty());
+            when(settlementService.getGroupSettlements(eq(GROUP_ID), any(Pageable.class), any(Caller.class))).thenReturn(Page.empty());
 
             mockMvc.perform(withToken(request, TestJwt.validToken()))
                     .andExpect(status().is2xxSuccessful());
         }
 
         @Test
-        void userIdAndRoleAreAvailableDuringTheRequest() throws Exception {
+        void userIdIsAvailableDuringTheRequest() throws Exception {
             AtomicReference<UUID> userId = new AtomicReference<>();
             AtomicReference<Authentication> authentication = new AtomicReference<>();
-            when(settlementService.getAllSettlements()).thenAnswer(invocation -> {
+            when(settlementService.getSettlementById(eq("settlement-1"), any(Caller.class))).thenAnswer(invocation -> {
                 userId.set(AuthenticatedUser.currentUserId());
                 authentication.set(SecurityContextHolder.getContext().getAuthentication());
-                return List.of();
+                return new SettlementResponse();
             });
 
-            mockMvc.perform(get("/api/settlements")
+            mockMvc.perform(get("/api/settlements/settlement-1")
                             .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.validToken())))
                     .andExpect(status().isOk());
 
             assertThat(userId.get()).isEqualTo(TestJwt.USER_ID);
             assertThat(authentication.get()).isInstanceOf(JwtAuthenticationToken.class);
             assertThat(authentication.get().getName()).isEqualTo(TestJwt.USER_ID.toString());
-            assertThat(roles(authentication.get())).containsExactly("ROLE_MEMBER");
         }
     }
 
@@ -218,14 +220,20 @@ class JwtSecurityTest {
             assertThat(authentication.getName()).isNotEqualTo(TestJwt.EMAIL);
         }
 
+        // The role claim stays in the token unchanged, but no rule in this service uses it, so it
+        // is no longer turned into a Spring authority. Tokens with any role are accepted the same.
         @ParameterizedTest
         @ValueSource(strings = {"MEMBER", "ADMIN"})
-        void roleClaimMapsToRoleAuthority(String role) {
+        void roleClaimIsKeptButNotTurnedIntoAnAuthority(String role) {
             String token = TestJwt.token(claims -> claims.claim("role", role));
+            Jwt jwt = jwtDecoder.decode(token);
 
-            Authentication authentication = jwtAuthenticationConverter.convert(jwtDecoder.decode(token));
+            Authentication authentication = jwtAuthenticationConverter.convert(jwt);
 
-            assertThat(roles(authentication)).containsExactly("ROLE_" + role);
+            assertThat(jwt.getClaimAsString("role")).isEqualTo(role);
+            assertThat(authentication.isAuthenticated()).isTrue();
+            assertThat(authentication.getName()).isEqualTo(TestJwt.USER_ID.toString());
+            assertThat(roles(authentication)).isEmpty();
         }
 
         @Test
@@ -259,7 +267,7 @@ class JwtSecurityTest {
                     .andExpect(status().isUnauthorized())
                     .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("Bearer")));
 
-            verifyNoInteractions(expenseService, balanceService, settlementService);
+            verifyNoInteractions(expenseService, settlementService);
         }
 
         @Test
@@ -270,7 +278,7 @@ class JwtSecurityTest {
                     .expirationTime(Date.from(past)));
 
             assertUnauthorized(TestJwt.bearer(token));
-            mockMvc.perform(get("/api/settlements").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(token)))
+            mockMvc.perform(get("/api/settlements/settlement-1").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(token)))
                     .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("expired")));
         }
 
@@ -331,14 +339,14 @@ class JwtSecurityTest {
         @ParameterizedTest
         @ValueSource(strings = {"Bearer not-a-jwt", "Bearer ", "Bearer a.b.c"})
         void malformedTokenIsRejected(String header) throws Exception {
-            mockMvc.perform(get("/api/settlements").header(HttpHeaders.AUTHORIZATION, header))
+            mockMvc.perform(get("/api/settlements/settlement-1").header(HttpHeaders.AUTHORIZATION, header))
                     .andExpect(status().isUnauthorized());
             verifyNoInteractions(settlementService);
         }
 
         @Test
         void nonBearerSchemeIsRejected() throws Exception {
-            mockMvc.perform(get("/api/settlements").header(HttpHeaders.AUTHORIZATION, "Basic dXNlcjpwYXNz"))
+            mockMvc.perform(get("/api/settlements/settlement-1").header(HttpHeaders.AUTHORIZATION, "Basic dXNlcjpwYXNz"))
                     .andExpect(status().isUnauthorized());
             verifyNoInteractions(settlementService);
         }

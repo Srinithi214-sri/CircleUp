@@ -8,20 +8,36 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 
 import com.circleup.expense_service.config.SecurityConfiguration;
 
-// Reads the caller's user ID from the validated JWT of the current request.
+// Reads the caller's identity from the validated JWT of the current request.
 public final class AuthenticatedUser {
 
     private AuthenticatedUser() {
     }
 
+    /** The caller of the current request: user ID and original token. */
+    public static Caller current() {
+        return new Caller(currentUserId(), currentToken());
+    }
+
     public static UUID currentUserId() {
+        return UUID.fromString(
+                currentJwt().getToken().getClaimAsString(SecurityConfiguration.USER_ID_CLAIM));
+    }
+
+    /**
+     * The caller's original token, to forward to group-service so it can apply its own rules
+     * to the same user. Never log it.
+     */
+    public static String currentToken() {
+        return currentJwt().getToken().getTokenValue();
+    }
+
+    private static JwtAuthenticationToken currentJwt() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
         if (!(authentication instanceof JwtAuthenticationToken jwtAuthentication)) {
             throw new IllegalStateException("No authenticated JWT for the current request");
         }
-
-        return UUID.fromString(
-                jwtAuthentication.getToken().getClaimAsString(SecurityConfiguration.USER_ID_CLAIM));
+        return jwtAuthentication;
     }
 }
