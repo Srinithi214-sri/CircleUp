@@ -8,6 +8,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.example.cache.EventCache;
 import com.example.dto.RSVPListResponse;
 import com.example.dto.RSVPResponse;
 import com.example.entity.Event;
@@ -34,6 +35,7 @@ class EventRSVPServiceTest {
     @Mock EventRSVPRepository rsvpRepository;
     @Mock GroupMembershipVerifier membershipVerifier;
     @Mock CurrentUserProvider currentUserProvider;
+    @Mock EventCache eventCache;
     private EventRSVPService service;
     private final UUID eventId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
@@ -41,7 +43,7 @@ class EventRSVPServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new EventRSVPService(eventService, rsvpRepository, membershipVerifier, currentUserProvider);
+        service = new EventRSVPService(eventService, rsvpRepository, membershipVerifier, currentUserProvider, eventCache);
         event = Event.create(UUID.randomUUID(), UUID.randomUUID(), "Event", null, "Hall",
                 LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1));
         lenient().when(eventService.requireEvent(eventId)).thenReturn(event);
@@ -96,6 +98,7 @@ class EventRSVPServiceTest {
 
     @Test
     void groupsPollResultsAndCountsOnlyExplicitResponses() {
+        when(eventCache.getRsvpCounts(eventId)).thenReturn(Optional.empty());
         when(rsvpRepository.findAllByEvent_EventIdOrderByCreatedAtAsc(eventId)).thenReturn(List.of(
                 EventRsvp.create(event, userId, RsvpStatus.YES),
                 EventRsvp.create(event, UUID.randomUUID(), RsvpStatus.NO),
