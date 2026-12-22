@@ -16,6 +16,7 @@ import com.example.entity.EventRsvp;
 import com.example.entity.RsvpStatus;
 import com.example.exception.InvalidEventDateException;
 import com.example.exception.UnauthorizedEventOperationException;
+import com.example.exception.UserNotGroupMemberException;
 import com.example.repository.EventRepository;
 import com.example.repository.EventRSVPRepository;
 import com.example.security.CurrentUserProvider;
@@ -35,13 +36,16 @@ class EventServiceTest {
     @Mock EventRSVPRepository rsvpRepository;
     @Mock CurrentUserProvider currentUserProvider;
     @Mock EventCache eventCache;
+    @Mock GroupMembershipVerifier groupMembershipVerifier;
     private EventService service;
     private final UUID userId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
-        service = new EventService(eventRepository, rsvpRepository, currentUserProvider, eventCache);
+        service = new EventService(eventRepository, rsvpRepository, currentUserProvider,
+                groupMembershipVerifier, eventCache);
         lenient().when(currentUserProvider.currentUserId()).thenReturn(userId);
+        lenient().when(groupMembershipVerifier.isMember(any(), any())).thenReturn(true);
     }
 
     @Test
@@ -63,6 +67,16 @@ class EventServiceTest {
     void rejectsStartTimeThatIsNotInFuture() {
         EventRequest request = request(LocalDateTime.now().minusMinutes(1), LocalDateTime.now().plusHours(1));
         assertThrows(InvalidEventDateException.class, () -> service.createEvent(UUID.randomUUID(), request));
+        verify(eventRepository, never()).save(any());
+    }
+
+    @Test
+    void rejectsNonMemberBeforeSavingEvent() {
+        UUID groupId = UUID.randomUUID();
+        EventRequest request = request(LocalDateTime.now().plusDays(2), LocalDateTime.now().plusDays(2).plusHours(2));
+        when(groupMembershipVerifier.isMember(groupId, userId)).thenReturn(false);
+
+        assertThrows(UserNotGroupMemberException.class, () -> service.createEvent(groupId, request));
         verify(eventRepository, never()).save(any());
     }
 

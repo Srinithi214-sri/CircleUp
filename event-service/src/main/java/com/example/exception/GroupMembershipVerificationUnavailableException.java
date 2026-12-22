@@ -4,4 +4,8 @@ public class GroupMembershipVerificationUnavailableException extends RuntimeExce
     public GroupMembershipVerificationUnavailableException() {
         super("Group membership verification is not configured");
     }
+
+    public GroupMembershipVerificationUnavailableException(Throwable cause) {
+        super("Group membership verification service is unavailable", cause);
+    }
 }

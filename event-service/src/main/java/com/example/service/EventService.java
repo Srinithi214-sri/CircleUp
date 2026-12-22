@@ -8,6 +8,7 @@ import com.example.entity.EventRsvp;
 import com.example.entity.RsvpStatus;
 import com.example.exception.EventNotFoundException;
 import com.example.exception.InvalidEventDateException;
+import com.example.exception.UserNotGroupMemberException;
 import com.example.exception.UnauthorizedEventOperationException;
 import com.example.repository.EventRepository;
 import com.example.repository.EventRSVPRepository;
@@ -25,6 +26,7 @@ public class EventService {
     private final EventRepository eventRepository;
     private final EventRSVPRepository rsvpRepository;
     private final CurrentUserProvider currentUserProvider;
+    private final GroupMembershipVerifier groupMembershipVerifier;
     private final EventCache eventCache;
 
     @Transactional
@@ -35,6 +37,9 @@ public class EventService {
             throw new InvalidEventDateException("Start date and time must be in the future");
         }
         UUID creatorId = currentUserProvider.currentUserId();
+        if (!groupMembershipVerifier.isMember(groupId, creatorId)) {
+            throw new UserNotGroupMemberException(groupId);
+        }
         Event event = Event.create(groupId, creatorId, request.getTitle(), request.getDescription(),
                 request.getLocation(), request.getStartDateTime(), request.getEndDateTime());
         Event saved = eventRepository.save(event);
