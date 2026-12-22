@@ -140,6 +140,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/events_db
       SPRING_DATASOURCE_USERNAME: circleup
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      SPRING_DATA_REDIS_HOST: valkey
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
     secrets:
@@ -150,6 +151,8 @@ services:
       postgres:
         condition: service_healthy
       eureka-server:
+        condition: service_started
+      valkey:
         condition: service_started
     networks:
       - circleup-network

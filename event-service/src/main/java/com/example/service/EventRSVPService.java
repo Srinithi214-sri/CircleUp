@@ -1,5 +1,6 @@
 package com.example.service;
 
+import com.example.cache.EventCache;
 import com.example.dto.RSVPListResponse;
 import com.example.dto.RSVPResponse;
 import com.example.dto.RSVPSummaryResponse;
@@ -25,9 +26,11 @@ public class EventRSVPService {
     private final EventRSVPRepository rsvpRepository;
     private final GroupMembershipVerifier membershipVerifier;
     private final CurrentUserProvider currentUserProvider;
+    private final EventCache eventCache;
 
     @Transactional
     public RSVPResponse submit(UUID eventId, RsvpStatus status) {
+        // Preserve membership and cancellation checks, then invalidate counts after the RSVP write commits.
         Event event = eventService.requireEvent(eventId);
         if (event.getStatus() == EventStatus.CANCELLED) throw new EventAlreadyCancelledException();
         UUID userId = currentUserProvider.currentUserId();
@@ -40,19 +43,27 @@ public class EventRSVPService {
                     return existing;
                 })
                 .orElseGet(() -> EventRsvp.create(event, userId, status));
-        return toResponse(rsvpRepository.save(rsvp));
+        RSVPResponse response = toResponse(rsvpRepository.save(rsvp));
+        eventCache.invalidateRsvpCountsAfterCommit(eventId);
+        return response;
     }
 
     @Transactional(readOnly = true)
     public RSVPListResponse getPoll(UUID eventId) {
+        // Load poll members from PostgreSQL and use cached aggregate counts when available.
         eventService.requireEvent(eventId);
         List<RSVPResponse> responses = rsvpRepository.findAllByEvent_EventIdOrderByCreatedAtAsc(eventId)
                 .stream().map(this::toResponse).toList();
         List<RSVPResponse> yes = byStatus(responses, RsvpStatus.YES);
         List<RSVPResponse> no = byStatus(responses, RsvpStatus.NO);
         List<RSVPResponse> maybe = byStatus(responses, RsvpStatus.MAYBE);
-        return new RSVPListResponse(eventId, yes, no, maybe,
-                new RSVPSummaryResponse(yes.size(), no.size(), maybe.size(), responses.size()));
+        RSVPSummaryResponse counts = eventCache.getRsvpCounts(eventId).orElseGet(() -> {
+            RSVPSummaryResponse loadedCounts = new RSVPSummaryResponse(
+                    yes.size(), no.size(), maybe.size(), responses.size());
+            eventCache.cacheRsvpCounts(eventId, loadedCounts);
+            return loadedCounts;
+        });
+        return new RSVPListResponse(eventId, yes, no, maybe, counts);
     }
 
     @Transactional(readOnly = true)

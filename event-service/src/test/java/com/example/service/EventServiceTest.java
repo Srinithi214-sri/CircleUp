@@ -8,6 +8,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.example.cache.EventCache;
 import com.example.dto.EventRequest;
 import com.example.dto.EventResponse;
 import com.example.entity.Event;
@@ -33,12 +34,13 @@ class EventServiceTest {
     @Mock EventRepository eventRepository;
     @Mock EventRSVPRepository rsvpRepository;
     @Mock CurrentUserProvider currentUserProvider;
+    @Mock EventCache eventCache;
     private EventService service;
     private final UUID userId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
-        service = new EventService(eventRepository, rsvpRepository, currentUserProvider);
+        service = new EventService(eventRepository, rsvpRepository, currentUserProvider, eventCache);
         lenient().when(currentUserProvider.currentUserId()).thenReturn(userId);
     }
 
