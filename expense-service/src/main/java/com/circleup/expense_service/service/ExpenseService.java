@@ -80,12 +80,20 @@ public class ExpenseService {
         return convertToResponse(expense);
     }
 
-    // Get all expenses with pagination
+    // Get one group's expenses with pagination.
+    // (Listing every group's expenses would show them to people outside the group.)
     @Transactional(readOnly = true)
-    public Page<ExpenseResponse> getAllExpenses(Pageable pageable) {
+    public Page<ExpenseResponse> getGroupExpenses(String groupId, Pageable pageable) {
 
-        return expenseRepository.findAll(pageable)
+        return expenseRepository.findByGroupId(groupId, pageable)
                 .map(this::convertToResponse);
+    }
+
+    // The group was deleted in group-service, so its expenses point at nothing any more.
+    // Returns how many expenses were deleted.
+    public int deleteForGroup(String groupId) {
+
+        return expenseRepository.deleteByGroupId(groupId);
     }
 
     // Update an expense

@@ -51,6 +51,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 
+import com.circleup.expense_service.client.GroupAccess;
+import com.circleup.expense_service.client.GroupNotifier;
 import com.circleup.expense_service.config.SecurityConfiguration;
 import com.circleup.expense_service.controller.ExpenseController;
 import com.circleup.expense_service.controller.SettlementController;
@@ -100,6 +102,13 @@ class JwtSecurityTest {
     @MockitoBean
     private SettlementService settlementService;
 
+    // Stand-ins for the gRPC calls to group-service and notification-service
+    @MockitoBean
+    private GroupAccess groupAccess;
+
+    @MockitoBean
+    private GroupNotifier groupNotifier;
+
     @AfterEach
     void clearContext() {
         SecurityContextHolder.clearContext();
@@ -110,13 +119,13 @@ class JwtSecurityTest {
         return Stream.of(
                 post("/api/expenses").contentType(MediaType.APPLICATION_JSON).content(EXPENSE_JSON),
                 get("/api/expenses/expense-1"),
-                get("/api/expenses"),
+                get("/api/expenses").param("groupId", "group-1"),
                 put("/api/expenses/expense-1").contentType(MediaType.APPLICATION_JSON).content(EXPENSE_JSON),
                 delete("/api/expenses/expense-1"),
                 get("/api/expenses/group/group-1/debts"),
                 post("/api/settlements").contentType(MediaType.APPLICATION_JSON).content(SETTLEMENT_JSON),
                 get("/api/settlements/settlement-1"),
-                get("/api/settlements"),
+                get("/api/settlements").param("groupId", "group-1"),
                 patch("/api/settlements/settlement-1/status").param("status", "COMPLETED"),
                 delete("/api/settlements/settlement-1"));
     }
@@ -151,7 +160,9 @@ class JwtSecurityTest {
         void validRs256TokenIsAcceptedForSettlementApi() throws Exception {
             SettlementResponse response = new SettlementResponse();
             response.setSettlementId("settlement-1");
+            response.setGroupId("group-1");
             response.setStatus(SettlementStatus.COMPLETED);
+            when(settlementService.getSettlementById("settlement-1")).thenReturn(response);
             when(settlementService.updateSettlementStatus("settlement-1", SettlementStatus.COMPLETED))
                     .thenReturn(response);
 
@@ -165,7 +176,18 @@ class JwtSecurityTest {
         @ParameterizedTest
         @MethodSource("com.circleup.expense_service.security.JwtSecurityTest#protectedEndpoints")
         void everyProtectedEndpointPassesSecurityWithValidToken(RequestBuilder request) throws Exception {
-            when(expenseService.getAllExpenses(any(Pageable.class))).thenReturn(Page.empty());
+            ExpenseResponse expense = new ExpenseResponse();
+            expense.setExpenseId("expense-1");
+            expense.setGroupId("group-1");
+            expense.setDescription("Dinner");
+            expense.setAmount(new java.math.BigDecimal("90.00"));
+            SettlementResponse settlement = new SettlementResponse();
+            settlement.setSettlementId("settlement-1");
+            settlement.setGroupId("group-1");
+            when(expenseService.createExpense(any(ExpenseRequest.class))).thenReturn(expense);
+            when(expenseService.getExpenseById("expense-1")).thenReturn(expense);
+            when(expenseService.getGroupExpenses(any(), any(Pageable.class))).thenReturn(Page.empty());
+            when(settlementService.getSettlementById("settlement-1")).thenReturn(settlement);
 
             mockMvc.perform(withToken(request, TestJwt.validToken()))
                     .andExpect(status().is2xxSuccessful());
@@ -175,13 +197,13 @@ class JwtSecurityTest {
         void userIdAndRoleAreAvailableDuringTheRequest() throws Exception {
             AtomicReference<UUID> userId = new AtomicReference<>();
             AtomicReference<Authentication> authentication = new AtomicReference<>();
-            when(settlementService.getAllSettlements()).thenAnswer(invocation -> {
+            when(settlementService.getGroupSettlements("group-1")).thenAnswer(invocation -> {
                 userId.set(AuthenticatedUser.currentUserId());
                 authentication.set(SecurityContextHolder.getContext().getAuthentication());
                 return List.of();
             });
 
-            mockMvc.perform(get("/api/settlements")
+            mockMvc.perform(get("/api/settlements").param("groupId", "group-1")
                             .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.validToken())))
                     .andExpect(status().isOk());
 
@@ -259,7 +281,8 @@ class JwtSecurityTest {
                     .andExpect(status().isUnauthorized())
                     .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("Bearer")));
 
-            verifyNoInteractions(expenseService, balanceService, settlementService);
+            // Rejected before anything else happens: group-service is not even asked
+            verifyNoInteractions(expenseService, balanceService, settlementService, groupAccess, groupNotifier);
         }
 
         @Test

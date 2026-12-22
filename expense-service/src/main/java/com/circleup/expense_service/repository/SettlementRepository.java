@@ -35,6 +35,9 @@ package com.circleup.expense_service.repository;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.circleup.expense_service.model.Settlement;
 
@@ -47,4 +50,9 @@ public interface SettlementRepository extends JpaRepository<Settlement, String> 
     List<Settlement> findByPaidTo(String paidTo);
 
     List<Settlement> findByGroupIdOrderByCreatedAtDesc(String groupId);
+
+    // One DELETE statement for all of them. Returns how many were deleted.
+    @Modifying
+    @Query("delete from Settlement s where s.groupId = :groupId")
+    int deleteByGroupId(@Param("groupId") String groupId);
 }

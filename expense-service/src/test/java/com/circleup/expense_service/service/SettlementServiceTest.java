@@ -181,19 +181,19 @@ class SettlementServiceTest {
     // ---------- get all ----------
 
     @Nested
-    class GetAllSettlements {
+    class GetGroupSettlements {
 
         @Test
-        void returnsAllSettlementsMappedInRepositoryOrder() {
+        void returnsTheGroupsSettlementsMappedInRepositoryOrder() {
             LocalDateTime t1 = LocalDateTime.of(2026, 12, 1, 9, 0);
             LocalDateTime t2 = LocalDateTime.of(2026, 12, 2, 9, 0);
             LocalDateTime t3 = LocalDateTime.of(2026, 12, 3, 9, 0);
-            when(settlementRepository.findAll()).thenReturn(List.of(
+            when(settlementRepository.findByGroupIdOrderByCreatedAtDesc(GROUP_ID)).thenReturn(List.of(
                     stored("s-1", "bob", "alice", "10.00", SettlementStatus.PENDING, t1),
                     stored("s-2", "carol", "alice", "20.00", SettlementStatus.COMPLETED, t2),
                     stored("s-3", "dave", "bob", "5.25", SettlementStatus.CANCELLED, t3)));
 
-            List<SettlementResponse> responses = settlementService.getAllSettlements();
+            List<SettlementResponse> responses = settlementService.getGroupSettlements(GROUP_ID);
 
             assertThat(responses)
                     .extracting(SettlementResponse::getSettlementId,
@@ -208,16 +208,26 @@ class SettlementServiceTest {
                             tuple("s-3", "dave", "bob", bd("5.25"), SettlementStatus.CANCELLED, t3));
             assertThat(responses).allMatch(r -> r.getGroupId().equals(GROUP_ID));
 
-            verify(settlementRepository).findAll();
+            verify(settlementRepository).findByGroupIdOrderByCreatedAtDesc(GROUP_ID);
             verifyNoMoreInteractions(settlementRepository);
         }
 
         @Test
         void returnsEmptyListWhenNoSettlements() {
-            when(settlementRepository.findAll()).thenReturn(List.of());
+            when(settlementRepository.findByGroupIdOrderByCreatedAtDesc(GROUP_ID)).thenReturn(List.of());
 
-            assertThat(settlementService.getAllSettlements()).isEmpty();
+            assertThat(settlementService.getGroupSettlements(GROUP_ID)).isEmpty();
         }
+    }
+
+    // ---------- delete a deleted group's settlements ----------
+
+    @Test
+    void deleteForGroupDeletesTheGroupsSettlements() {
+        when(settlementRepository.deleteByGroupId(GROUP_ID)).thenReturn(2);
+
+        assertThat(settlementService.deleteForGroup(GROUP_ID)).isEqualTo(2);
+        verify(settlementRepository).deleteByGroupId(GROUP_ID);
     }
 
     // ---------- update status ----------

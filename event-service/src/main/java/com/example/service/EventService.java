@@ -7,6 +7,7 @@ import com.example.entity.EventStatus;
 import com.example.exception.EventCompletedException;
 import com.example.exception.EventNotFoundException;
 import com.example.repository.EventRepository;
+import com.example.repository.EventRsvpRepository;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class EventService {
     private final EventRepository eventRepository;
+    private final EventRsvpRepository eventRsvpRepository;
 
     @Transactional
     public EventResponse createEvent(EventRequest request) {
@@ -41,11 +43,20 @@ public class EventService {
                 savedEvent.getUpdatedAt());
     }
 
+    // One group's events, soonest first. (Listing every group's events would show them to non-members.)
     @Transactional(readOnly = true)
-    public List<EventResponse> getAllEvents() {
-        return eventRepository.findAll().stream()
+    public List<EventResponse> getEventsForGroup(UUID groupId) {
+        return eventRepository.findByGroupIdOrderByEventTimeAsc(groupId).stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    // The group was deleted in group-service, so its events (and their RSVPs) point at nothing any more.
+    // Returns how many events were deleted.
+    @Transactional
+    public int deleteForGroup(UUID groupId) {
+        eventRsvpRepository.deleteByGroupId(groupId);
+        return eventRepository.deleteByGroupId(groupId);
     }
 
     @Transactional(readOnly = true)

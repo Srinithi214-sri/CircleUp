@@ -20,6 +20,16 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.CONFLICT, exception.getMessage());
     }
 
+    @ExceptionHandler(NotGroupMemberException.class)
+    public ResponseEntity<ErrorResponse> handleNotGroupMember(NotGroupMemberException exception) {
+        return error(HttpStatus.FORBIDDEN, exception.getMessage());
+    }
+
+    @ExceptionHandler(GroupServiceUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleGroupServiceUnavailable(GroupServiceUnavailableException exception) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException exception) {
         String message = exception.getBindingResult().getFieldErrors().stream()

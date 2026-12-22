@@ -3,7 +3,12 @@ package com.circleup.expense_service.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -29,7 +34,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.circleup.expense_service.client.GroupAccess;
 import com.circleup.expense_service.dto.SettlementRequest;
+import com.circleup.expense_service.exception.NotGroupMemberException;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.service.SettlementService;
@@ -56,6 +63,11 @@ class SettlementControllerTest {
 
     @MockitoBean
     private SettlementService settlementService;
+
+    // Stand-in for the gRPC calls to group-service: lets everyone in unless a test says otherwise.
+    // GroupAccessTest tests the real checks.
+    @MockitoBean
+    private GroupAccess groupAccess;
 
     // ---------- helpers ----------
 
@@ -108,7 +120,20 @@ class SettlementControllerTest {
         assertThat(sent.getPaidBy()).isEqualTo("bob");
         assertThat(sent.getPaidTo()).isEqualTo("alice");
         assertThat(sent.getAmount()).isEqualByComparingTo("45.50");
+        // The current user, the payer and the receiver must all be in the group
+        verify(groupAccess).requireMembers(GROUP_ID, List.of("bob", "alice"));
         verifyNoMoreInteractions(settlementService);
+    }
+
+    @Test
+    void createSettlementReturns403ForNonMembersAndSavesNothing() throws Exception {
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMembers(eq(GROUP_ID), anyList());
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"groupId\": \"group-1\", \"paidBy\": \"bob\", \"paidTo\": \"alice\", \"amount\": 10}"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(settlementService);
     }
 
     // ---------- GET /api/settlements/{id} ----------
@@ -130,14 +155,33 @@ class SettlementControllerTest {
                 .andExpect(jsonPath("$.createdAt").value("2026-12-05T14:20:30"));
 
         verify(settlementService).getSettlementById(SETTLEMENT_ID);
+        verify(groupAccess).requireMember(GROUP_ID);
         verifyNoMoreInteractions(settlementService);
     }
 
-    // ---------- GET /api/settlements ----------
+    @Test
+    void getSettlementByIdReturns403ForNonMembers() throws Exception {
+        when(settlementService.getSettlementById(SETTLEMENT_ID)).thenReturn(
+                response(SETTLEMENT_ID, "bob", "alice", "30.00", SettlementStatus.COMPLETED, CREATED_AT));
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMember(GROUP_ID);
+
+        mockMvc.perform(get(BASE_URL + "/{id}", SETTLEMENT_ID))
+                .andExpect(status().isForbidden());
+    }
+
+    // ---------- GET /api/settlements?groupId ----------
 
     @Test
-    void getAllSettlementsReturns200WithList() throws Exception {
-        when(settlementService.getAllSettlements()).thenReturn(List.of(
+    void listingSettlementsNeedsAGroupId() throws Exception {
+        mockMvc.perform(get(BASE_URL))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(settlementService, groupAccess);
+    }
+
+    @Test
+    void getGroupSettlementsReturns200WithList() throws Exception {
+        when(settlementService.getGroupSettlements(GROUP_ID)).thenReturn(List.of(
                 response("s-1", "bob", "alice", "10.00", SettlementStatus.PENDING,
                         LocalDateTime.of(2026, 12, 1, 9, 0)),
                 response("s-2", "carol", "alice", "20.00", SettlementStatus.COMPLETED,
@@ -145,7 +189,7 @@ class SettlementControllerTest {
                 response("s-3", "dave", "bob", "5.25", SettlementStatus.CANCELLED,
                         LocalDateTime.of(2026, 12, 3, 9, 0))));
 
-        mockMvc.perform(get(BASE_URL))
+        mockMvc.perform(get(BASE_URL).param("groupId", GROUP_ID))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$", hasSize(3)))
@@ -159,23 +203,36 @@ class SettlementControllerTest {
                 .andExpect(jsonPath("$[2].status").value("CANCELLED"))
                 .andExpect(jsonPath("$[2].createdAt").value("2026-12-03T09:00:00"));
 
-        verify(settlementService).getAllSettlements();
+        verify(settlementService).getGroupSettlements(GROUP_ID);
+        verify(groupAccess).requireMember(GROUP_ID);
         verifyNoMoreInteractions(settlementService);
     }
 
     @Test
-    void getAllSettlementsReturnsEmptyArray() throws Exception {
-        when(settlementService.getAllSettlements()).thenReturn(List.of());
+    void getGroupSettlementsReturnsEmptyArray() throws Exception {
+        when(settlementService.getGroupSettlements(GROUP_ID)).thenReturn(List.of());
 
-        mockMvc.perform(get(BASE_URL))
+        mockMvc.perform(get(BASE_URL).param("groupId", GROUP_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void getGroupSettlementsReturns403ForNonMembers() throws Exception {
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMember(GROUP_ID);
+
+        mockMvc.perform(get(BASE_URL).param("groupId", GROUP_ID))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(settlementService);
     }
 
     // ---------- PATCH /api/settlements/{id}/status ----------
 
     @Test
     void updateSettlementStatusToCompletedReturns200() throws Exception {
+        when(settlementService.getSettlementById(SETTLEMENT_ID)).thenReturn(
+                response(SETTLEMENT_ID, "bob", "alice", "40.00", SettlementStatus.PENDING, CREATED_AT));
         when(settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
                 .thenReturn(response(SETTLEMENT_ID, "bob", "alice", "40.00",
                         SettlementStatus.COMPLETED, CREATED_AT));
@@ -188,6 +245,8 @@ class SettlementControllerTest {
                 .andExpect(jsonPath("$.amount").value(40.00))
                 .andExpect(jsonPath("$.createdAt").value("2026-12-05T14:20:30"));
 
+        verify(settlementService).getSettlementById(SETTLEMENT_ID);
+        verify(groupAccess).requireMember(GROUP_ID);
         verify(settlementService).updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
         verifyNoMoreInteractions(settlementService);
     }
@@ -196,11 +255,28 @@ class SettlementControllerTest {
 
     @Test
     void deleteSettlementReturns204WithEmptyBody() throws Exception {
+        when(settlementService.getSettlementById(SETTLEMENT_ID)).thenReturn(
+                response(SETTLEMENT_ID, "bob", "alice", "40.00", SettlementStatus.PENDING, CREATED_AT));
+
         mockMvc.perform(delete(BASE_URL + "/{id}", SETTLEMENT_ID))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
+        verify(settlementService).getSettlementById(SETTLEMENT_ID);
+        verify(groupAccess).requireMember(GROUP_ID);
         verify(settlementService).deleteSettlement(SETTLEMENT_ID);
         verifyNoMoreInteractions(settlementService);
+    }
+
+    @Test
+    void deleteSettlementReturns403ForNonMembersAndDeletesNothing() throws Exception {
+        when(settlementService.getSettlementById(SETTLEMENT_ID)).thenReturn(
+                response(SETTLEMENT_ID, "bob", "alice", "40.00", SettlementStatus.PENDING, CREATED_AT));
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMember(GROUP_ID);
+
+        mockMvc.perform(delete(BASE_URL + "/{id}", SETTLEMENT_ID))
+                .andExpect(status().isForbidden());
+
+        verify(settlementService, never()).deleteSettlement(any());
     }
 }

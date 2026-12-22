@@ -35,6 +35,7 @@ public final class TestJwt {
     public static final UUID USER_ID = UUID.fromString("3f2b8c1e-4d5a-4e6f-9a7b-1c2d3e4f5a6b");
     public static final String EMAIL = "member@example.com";
     public static final String ROLE = "MEMBER";
+    public static final String NAME = "Asha";
 
     public static final KeyPair KEYS = newKeyPair();
     /** A different key pair, for invalid-signature tests. */
@@ -87,6 +88,7 @@ public final class TestJwt {
                 .subject(EMAIL)
                 .claim("role", ROLE)
                 .claim("userId", USER_ID.toString())
+                .claim("name", NAME)
                 .issueTime(Date.from(now))
                 .expirationTime(Date.from(now.plusSeconds(3600)));
         customizer.accept(claims);

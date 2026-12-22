@@ -91,10 +91,12 @@ The API gateway also checks the token, limits request rates, and handles CORS an
 
 The frontend uses REST through the gateway. The services call each other with gRPC, which is only reachable inside the Docker network.
 
-| Server | Address | Methods | Contract |
-|---|---|---|---|
-| Group service | `group-service:9090` | `IsMember`, `GetMembers` | [group.proto](group-service/src/main/proto/group.proto) |
-| Notification service | `notification-service:9091` | `SendNotification` | [notification.proto](notification-service/src/main/proto/notification.proto) |
+| Server | Address | Methods | Contract | Called by |
+|---|---|---|---|---|
+| Group service | `group-service:9090` | `IsMember`, `GetMembers` | [group.proto](group-service/src/main/proto/group.proto) | Notification service (`GetMembers`), event service (`IsMember`), expense service (`GetMembers`) |
+| Notification service | `notification-service:9091` | `SendNotification` | [notification.proto](notification-service/src/main/proto/notification.proto) | Event service (new event), expense service (new expense) |
+
+The event and expense services ask the group service before every request, so only a group's members can see or change its events, expenses and settlements (`403` for anyone else, `503` if the group service does not answer). For an expense, whoever paid and everyone sharing the cost must be members too, and for a settlement both people. Their lists therefore take the group: `GET /events?groupId=...`, `GET /api/expenses?groupId=...`, `GET /api/settlements?groupId=...`. After saving a new event or expense they notify the group's other members; if the notification service is down, the event or expense is still saved.
 
 To call one of them, copy its `.proto` file into your service's `src/main/proto`. If a contract changes, update every copy.
 
@@ -106,7 +108,7 @@ gRPC is for asking another service something and waiting for the answer. For "th
 
 | Stream | Published by | Fields | Read by |
 |---|---|---|---|
-| `circleup:group-events` | Group service | `type` = `GROUP_DELETED`, `groupId` | Notification service: deletes the group's notifications |
+| `circleup:group-events` | Group service | `type` = `GROUP_DELETED`, `groupId` | Notification service: deletes the group's notifications. Event service: deletes its events and their RSVPs. Expense service: deletes its expenses and settlements |
 
 The fields are a contract between services, like a `.proto` file. To react to group events in your service (for example, to delete a group's events or expenses), copy `events/GroupEventListener` and `events/GroupEventsConfiguration` from the notification service, add `spring-boot-starter-data-redis`, and use your own consumer group name. Valkey remembers what each consumer group has read, so a service that was down catches up when it starts again.
 

@@ -125,11 +125,19 @@ services:
       DB_USERNAME: circleup
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      SPRING_GRPC_CLIENT_CHANNEL_GROUPS_TARGET: static://group-service:9090
+      SPRING_GRPC_CLIENT_CHANNEL_NOTIFICATIONS_TARGET: static://notification-service:9091
+      SPRING_DATA_REDIS_HOST: valkey
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
     secrets:
       - jwt_public_key
     depends_on:
       postgres:
         condition: service_healthy
+      eureka-server:
+        condition: service_started
+      valkey:
+        condition: service_started
     networks:
       - circleup-network
     restart: unless-stopped
@@ -141,6 +149,9 @@ services:
       SPRING_DATASOURCE_USERNAME: circleup
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      SPRING_GRPC_CLIENT_CHANNEL_GROUPS_TARGET: static://group-service:9090
+      SPRING_GRPC_CLIENT_CHANNEL_NOTIFICATIONS_TARGET: static://notification-service:9091
+      SPRING_DATA_REDIS_HOST: valkey
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
     secrets:
       - jwt_public_key
@@ -150,6 +161,8 @@ services:
       postgres:
         condition: service_healthy
       eureka-server:
+        condition: service_started
+      valkey:
         condition: service_started
     networks:
       - circleup-network

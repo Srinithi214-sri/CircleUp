@@ -277,20 +277,20 @@ class ExpenseServiceTest {
         }
     }
 
-    // ---------- get all ----------
+    // ---------- get a group's expenses ----------
 
     @Nested
-    class GetAllExpenses {
+    class GetGroupExpenses {
 
         @Test
         void returnsMappedPageWithPaginationMetadata() {
             Pageable pageable = PageRequest.of(1, 2, Sort.by(Sort.Direction.DESC, "createdAt"));
             Expense newer = storedExpense("expense-3", LocalDateTime.of(2026, 12, 3, 10, 0));
             Expense older = storedExpense("expense-2", LocalDateTime.of(2026, 12, 2, 10, 0));
-            when(expenseRepository.findAll(pageable))
+            when(expenseRepository.findByGroupId(GROUP_ID, pageable))
                     .thenReturn(new PageImpl<>(List.of(newer, older), pageable, 5));
 
-            Page<ExpenseResponse> page = expenseService.getAllExpenses(pageable);
+            Page<ExpenseResponse> page = expenseService.getGroupExpenses(GROUP_ID, pageable);
 
             assertThat(page.getNumber()).isEqualTo(1);
             assertThat(page.getSize()).isEqualTo(2);
@@ -305,20 +305,30 @@ class ExpenseServiceTest {
             assertThat(page.getContent())
                     .allSatisfy(r -> assertThat(r.getShares()).hasSize(2));
 
-            verify(expenseRepository).findAll(pageable);
+            verify(expenseRepository).findByGroupId(GROUP_ID, pageable);
             verifyNoMoreInteractions(expenseRepository);
         }
 
         @Test
         void emptyPageIsReturnedWhenNoExpenses() {
             Pageable pageable = PageRequest.of(0, 10);
-            when(expenseRepository.findAll(pageable)).thenReturn(Page.empty(pageable));
+            when(expenseRepository.findByGroupId(GROUP_ID, pageable)).thenReturn(Page.empty(pageable));
 
-            Page<ExpenseResponse> page = expenseService.getAllExpenses(pageable);
+            Page<ExpenseResponse> page = expenseService.getGroupExpenses(GROUP_ID, pageable);
 
             assertThat(page.getContent()).isEmpty();
             assertThat(page.getTotalElements()).isZero();
         }
+    }
+
+    // ---------- delete a deleted group's expenses ----------
+
+    @Test
+    void deleteForGroupDeletesTheGroupsExpenses() {
+        when(expenseRepository.deleteByGroupId(GROUP_ID)).thenReturn(3);
+
+        assertThat(expenseService.deleteForGroup(GROUP_ID)).isEqualTo(3);
+        verify(expenseRepository).deleteByGroupId(GROUP_ID);
     }
 
     // ---------- update ----------

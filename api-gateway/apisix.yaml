@@ -91,6 +91,18 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
+  - id: expense-service
+    uris:
+      - /api/expenses
+      - /api/expenses/*
+      - /api/settlements
+      - /api/settlements/*
+    plugin_config_id: logged-in
+    upstream:
+      service_name: EXPENSE-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
   - id: event-service
     uris:
       - /events

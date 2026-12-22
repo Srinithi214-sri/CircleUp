@@ -3,8 +3,12 @@ package com.circleup.expense_service.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -34,7 +38,11 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.circleup.expense_service.client.GroupAccess;
+import com.circleup.expense_service.client.GroupNotifier;
 import com.circleup.expense_service.dto.DebtResponse;
+import com.circleup.expense_service.exception.GroupServiceUnavailableException;
+import com.circleup.expense_service.exception.NotGroupMemberException;
 import com.circleup.expense_service.dto.ExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.dto.ExpenseShareResponse;
@@ -82,6 +90,14 @@ class ExpenseControllerTest {
 
     @MockitoBean
     private BalanceService balanceService;
+
+    // Stand-ins for the gRPC calls to group-service and notification-service: they let everyone in
+    // unless a test says otherwise. GroupAccessTest tests the real checks.
+    @MockitoBean
+    private GroupAccess groupAccess;
+
+    @MockitoBean
+    private GroupNotifier groupNotifier;
 
     // ---------- helpers ----------
 
@@ -170,6 +186,51 @@ class ExpenseControllerTest {
     }
 
     @Test
+    void createExpenseChecksEveryoneInvolvedAndNotifiesTheGroup() throws Exception {
+        when(expenseService.createExpense(any(ExpenseRequest.class))).thenReturn(dinnerResponse());
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(EQUAL_REQUEST_JSON))
+                .andExpect(status().isCreated());
+
+        // Who paid, then everyone sharing the cost
+        verify(groupAccess).requireMembers(GROUP_ID, List.of("alice", "alice", "bob", "carol"));
+        verify(groupNotifier).notifyGroup(GROUP_ID, TestJwt.NAME + " added an expense: Dinner (90.00)", EXPENSE_ID);
+    }
+
+    @Test
+    void createExpenseReturns403ForNonMembersAndSavesNothing() throws Exception {
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMembers(eq(GROUP_ID), anyList());
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(EQUAL_REQUEST_JSON))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("You are not a member of group " + GROUP_ID));
+
+        verifyNoInteractions(expenseService, groupNotifier);
+    }
+
+    @Test
+    void createExpenseReturns400WhenSomeoneInvolvedIsNotInTheGroup() throws Exception {
+        doThrow(new IllegalArgumentException("carol is not a member of group " + GROUP_ID))
+                .when(groupAccess).requireMembers(eq(GROUP_ID), anyList());
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(EQUAL_REQUEST_JSON))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(expenseService, groupNotifier);
+    }
+
+    @Test
+    void returns503WhenGroupServiceCannotBeAsked() throws Exception {
+        doThrow(new GroupServiceUnavailableException(new RuntimeException("down")))
+                .when(groupAccess).requireMembers(eq(GROUP_ID), anyList());
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(EQUAL_REQUEST_JSON))
+                .andExpect(status().isServiceUnavailable());
+
+        verifyNoInteractions(expenseService);
+    }
+
+    @Test
     void createPercentageExpenseReturnsShareAmountsAndPercentages() throws Exception {
         String json = """
                 {
@@ -220,23 +281,41 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.shares", hasSize(3)));
 
         verify(expenseService).getExpenseById(EXPENSE_ID);
+        verify(groupAccess).requireMember(GROUP_ID);
         verifyNoMoreInteractions(expenseService, balanceService);
     }
 
-    // ---------- GET /api/expenses?page&size ----------
+    @Test
+    void getExpenseByIdReturns403ForNonMembers() throws Exception {
+        when(expenseService.getExpenseById(EXPENSE_ID)).thenReturn(dinnerResponse());
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMember(GROUP_ID);
+
+        mockMvc.perform(get(BASE_URL + "/{id}", EXPENSE_ID))
+                .andExpect(status().isForbidden());
+    }
+
+    // ---------- GET /api/expenses?groupId&page&size ----------
 
     @Test
-    void getAllExpensesReturns200WithPaginationData() throws Exception {
+    void listingExpensesNeedsAGroupId() throws Exception {
+        mockMvc.perform(get(BASE_URL))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(expenseService, groupAccess);
+    }
+
+    @Test
+    void getGroupExpensesReturns200WithPaginationData() throws Exception {
         Pageable expectedPageable = PageRequest.of(1, 2, Sort.by(Sort.Direction.DESC, "createdAt"));
         ExpenseResponse newer = expenseResponse("expense-3", "Hotel", "200.00", "bob", SplitType.EXACT,
                 LocalDateTime.of(2026, 12, 3, 10, 0), List.of(shareResponse("bob", "200.00", null)));
         ExpenseResponse older = expenseResponse("expense-2", "Taxi", "20.00", "alice", SplitType.EXACT,
                 LocalDateTime.of(2026, 12, 2, 10, 0), List.of(shareResponse("alice", "20.00", null)));
 
-        when(expenseService.getAllExpenses(any(Pageable.class)))
+        when(expenseService.getGroupExpenses(eq(GROUP_ID), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(newer, older), expectedPageable, 5));
 
-        mockMvc.perform(get(BASE_URL).param("page", "1").param("size", "2"))
+        mockMvc.perform(get(BASE_URL).param("groupId", GROUP_ID).param("page", "1").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(2)))
                 .andExpect(jsonPath("$.content[0].expenseId").value("expense-3"))
@@ -248,25 +327,36 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.size").value(2));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(expenseService).getAllExpenses(captor.capture());
+        verify(expenseService).getGroupExpenses(eq(GROUP_ID), captor.capture());
         assertThat(captor.getValue()).isEqualTo(expectedPageable);
+        verify(groupAccess).requireMember(GROUP_ID);
         verifyNoMoreInteractions(expenseService, balanceService);
     }
 
     @Test
-    void getAllExpensesUsesDefaultPagination() throws Exception {
+    void getGroupExpensesUsesDefaultPagination() throws Exception {
         Pageable defaultPageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"));
-        when(expenseService.getAllExpenses(any(Pageable.class)))
+        when(expenseService.getGroupExpenses(eq(GROUP_ID), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(dinnerResponse()), defaultPageable, 1));
 
-        mockMvc.perform(get(BASE_URL))
+        mockMvc.perform(get(BASE_URL).param("groupId", GROUP_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.number").value(0))
                 .andExpect(jsonPath("$.size").value(10));
 
-        verify(expenseService).getAllExpenses(eq(defaultPageable));
+        verify(expenseService).getGroupExpenses(eq(GROUP_ID), eq(defaultPageable));
+    }
+
+    @Test
+    void getGroupExpensesReturns403ForNonMembers() throws Exception {
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMember(GROUP_ID);
+
+        mockMvc.perform(get(BASE_URL).param("groupId", GROUP_ID))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(expenseService);
     }
 
     // ---------- PUT /api/expenses/{id} ----------
@@ -286,6 +376,7 @@ class ExpenseControllerTest {
                   ]
                 }
                 """;
+        when(expenseService.getExpenseById(EXPENSE_ID)).thenReturn(dinnerResponse());
         when(expenseService.updateExpense(eq(EXPENSE_ID), any(ExpenseRequest.class))).thenReturn(
                 expenseResponse(EXPENSE_ID, "Dinner + dessert", "120.00", "bob", SplitType.EXACT, CREATED_AT,
                         List.of(
@@ -314,19 +405,50 @@ class ExpenseControllerTest {
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("alice", bd("70.00")),
                         org.assertj.core.groups.Tuple.tuple("bob", bd("50.00")));
-        verifyNoMoreInteractions(expenseService, balanceService);
+        // Same group as before, so one check covers the user, who paid and who shares the cost
+        verify(groupAccess).requireMembers(GROUP_ID, List.of("bob", "alice", "bob"));
+        verify(expenseService).getExpenseById(EXPENSE_ID);
+        verifyNoMoreInteractions(expenseService, balanceService, groupAccess);
+    }
+
+    @Test
+    void movingAnExpenseToAnotherGroupNeedsMembershipOfBoth() throws Exception {
+        when(expenseService.getExpenseById(EXPENSE_ID)).thenReturn(dinnerResponse());
+
+        mockMvc.perform(put(BASE_URL + "/{id}", EXPENSE_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(EQUAL_REQUEST_JSON.replace("group-1", "group-2")))
+                .andExpect(status().isOk());
+
+        verify(groupAccess).requireMember(GROUP_ID);
+        verify(groupAccess).requireMembers("group-2", List.of("alice", "alice", "bob", "carol"));
     }
 
     // ---------- DELETE /api/expenses/{id} ----------
 
     @Test
     void deleteExpenseReturns204WithEmptyBody() throws Exception {
+        when(expenseService.getExpenseById(EXPENSE_ID)).thenReturn(dinnerResponse());
+
         mockMvc.perform(delete(BASE_URL + "/{id}", EXPENSE_ID))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
+        verify(groupAccess).requireMember(GROUP_ID);
+        verify(expenseService).getExpenseById(EXPENSE_ID);
         verify(expenseService).deleteExpense(EXPENSE_ID);
         verifyNoMoreInteractions(expenseService, balanceService);
+    }
+
+    @Test
+    void deleteExpenseReturns403ForNonMembersAndDeletesNothing() throws Exception {
+        when(expenseService.getExpenseById(EXPENSE_ID)).thenReturn(dinnerResponse());
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMember(GROUP_ID);
+
+        mockMvc.perform(delete(BASE_URL + "/{id}", EXPENSE_ID))
+                .andExpect(status().isForbidden());
+
+        verify(expenseService, never()).deleteExpense(any());
     }
 
     // ---------- GET /api/expenses/group/{groupId}/debts ----------
@@ -350,7 +472,18 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$[1].amount").value(55.25));
 
         verify(balanceService).getSimplifiedDebts(GROUP_ID);
+        verify(groupAccess).requireMember(GROUP_ID);
         verifyNoMoreInteractions(expenseService, balanceService);
+    }
+
+    @Test
+    void getGroupDebtsReturns403ForNonMembers() throws Exception {
+        doThrow(new NotGroupMemberException(GROUP_ID)).when(groupAccess).requireMember(GROUP_ID);
+
+        mockMvc.perform(get(BASE_URL + "/group/{groupId}/debts", GROUP_ID))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(balanceService);
     }
 
     @Test

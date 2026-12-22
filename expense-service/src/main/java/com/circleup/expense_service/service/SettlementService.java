@@ -68,13 +68,23 @@ public class SettlementService {
         return convertToResponse(settlement);
     }
 
+    // One group's settlements, newest first.
+    // (Listing every group's settlements would show them to people outside the group.)
     @Transactional(readOnly = true)
-    public List<SettlementResponse> getAllSettlements() {
+    public List<SettlementResponse> getGroupSettlements(String groupId) {
 
-        return settlementRepository.findAll()
+        return settlementRepository.findByGroupIdOrderByCreatedAtDesc(groupId)
                 .stream()
                 .map(this::convertToResponse)
                 .toList();
+    }
+
+    // The group was deleted in group-service, so its settlements point at nothing any more.
+    // Returns how many settlements were deleted.
+    @Transactional
+    public int deleteForGroup(String groupId) {
+
+        return settlementRepository.deleteByGroupId(groupId);
     }
 
     @Transactional

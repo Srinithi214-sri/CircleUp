@@ -39,6 +39,32 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(error, HttpStatus.NOT_FOUND);
     }
 
+    // Not a member of the group -> 403
+    @ExceptionHandler(NotGroupMemberException.class)
+    public ResponseEntity<Map<String, Object>> handleNotGroupMember(
+            NotGroupMemberException ex) {
+
+        Map<String, Object> error = new HashMap<>();
+        error.put("status", 403);
+        error.put("error", "Forbidden");
+        error.put("message", ex.getMessage());
+
+        return new ResponseEntity<>(error, HttpStatus.FORBIDDEN);
+    }
+
+    // group-service did not answer the membership check -> 503
+    @ExceptionHandler(GroupServiceUnavailableException.class)
+    public ResponseEntity<Map<String, Object>> handleGroupServiceUnavailable(
+            GroupServiceUnavailableException ex) {
+
+        Map<String, Object> error = new HashMap<>();
+        error.put("status", 503);
+        error.put("error", "Service Unavailable");
+        error.put("message", ex.getMessage());
+
+        return new ResponseEntity<>(error, HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
     // Handle invalid request data
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, String>> handleValidationErrors(
