@@ -1,12 +1,8 @@
-
 package com.circleup.expense_service.controller;
 
 import java.util.List;
 
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,27 +15,25 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.DebtResponse;
 import com.circleup.expense_service.dto.ExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseResponse;
-import com.circleup.expense_service.service.BalanceService;
-import com.circleup.expense_service.service.ExpenseService;
+import com.circleup.expense_service.security.AuthenticatedUser;
+import com.circleup.expense_service.service.ExpenseAccessService;
 
 import jakarta.validation.Valid;
 
+// Every operation is checked against group-service for the calling user; see ExpenseAccessService.
 @RestController
 @RequestMapping("/api/expenses")
 public class ExpenseController {
 
-    private final ExpenseService expenseService;
-    private final BalanceService balanceService;
+    private final ExpenseAccessService expenseAccessService;
 
-    public ExpenseController(
-            ExpenseService expenseService,
-            BalanceService balanceService) {
+    public ExpenseController(ExpenseAccessService expenseAccessService) {
 
-        this.expenseService = expenseService;
-        this.balanceService = balanceService;
+        this.expenseAccessService = expenseAccessService;
     }
 
     // Create expense
@@ -47,7 +41,8 @@ public class ExpenseController {
     public ResponseEntity<ExpenseResponse> createExpense(
             @Valid @RequestBody ExpenseRequest request) {
 
-        ExpenseResponse response = expenseService.createExpense(request);
+        ExpenseResponse response =
+                expenseAccessService.createExpense(request, AuthenticatedUser.current());
 
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
@@ -58,27 +53,23 @@ public class ExpenseController {
             @PathVariable String expenseId) {
 
         return ResponseEntity.ok(
-                expenseService.getExpenseById(expenseId));
+                expenseAccessService.getExpenseById(expenseId, AuthenticatedUser.current()));
     }
 
-    // Get all expenses with pagination
-    @GetMapping
-    public ResponseEntity<Page<ExpenseResponse>> getAllExpenses(
+    // A group's expense history with pagination: newest expense date first, expenses without a
+    // date last, then newest created first
+    @GetMapping("/group/{groupId}")
+    public ResponseEntity<Page<ExpenseResponse>> getGroupExpenses(
+            @PathVariable String groupId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
 
-        if (page < 0 || size < 1 || size > 100) {
+        if (!HistoryPages.isValid(page, size)) {
             return ResponseEntity.badRequest().build();
         }
 
-        Pageable pageable = PageRequest.of(
-                page,
-                size,
-                Sort.by(Sort.Direction.DESC, "createdAt")
-        );
-
-        return ResponseEntity.ok(
-                expenseService.getAllExpenses(pageable));
+        return ResponseEntity.ok(expenseAccessService.getGroupExpenses(
+                groupId, HistoryPages.unsorted(page, size), AuthenticatedUser.current()));
     }
 
     // Update expense
@@ -88,7 +79,7 @@ public class ExpenseController {
             @Valid @RequestBody ExpenseRequest request) {
 
         return ResponseEntity.ok(
-                expenseService.updateExpense(expenseId, request));
+                expenseAccessService.updateExpense(expenseId, request, AuthenticatedUser.current()));
     }
 
     // Delete expense
@@ -96,17 +87,26 @@ public class ExpenseController {
     public ResponseEntity<Void> deleteExpense(
             @PathVariable String expenseId) {
 
-        expenseService.deleteExpense(expenseId);
+        expenseAccessService.deleteExpense(expenseId, AuthenticatedUser.current());
 
         return ResponseEntity.noContent().build();
     }
 
-    // Get simplified debts for a group
+    // Net balance of each member of a group
+    @GetMapping("/group/{groupId}/balances")
+    public ResponseEntity<List<BalanceResponse>> getBalances(
+            @PathVariable String groupId) {
+
+        return ResponseEntity.ok(
+                expenseAccessService.getBalances(groupId, AuthenticatedUser.current()));
+    }
+
+    // Get simplified debts for a group: who owes whom
     @GetMapping("/group/{groupId}/debts")
     public ResponseEntity<List<DebtResponse>> getSimplifiedDebts(
             @PathVariable String groupId) {
 
         return ResponseEntity.ok(
-                balanceService.getSimplifiedDebts(groupId));
+                expenseAccessService.getSimplifiedDebts(groupId, AuthenticatedUser.current()));
     }
 }

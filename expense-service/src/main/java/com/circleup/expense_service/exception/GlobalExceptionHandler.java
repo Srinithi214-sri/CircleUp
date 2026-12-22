@@ -13,6 +13,48 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    // Group missing, or the caller is not a member (group-service cannot tell us which)
+    @ExceptionHandler(GroupNotAccessibleException.class)
+    public ResponseEntity<Map<String, Object>> handleGroupNotAccessible(
+            GroupNotAccessibleException ex) {
+
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    // The caller may see the group but not do this
+    @ExceptionHandler(OperationNotPermittedException.class)
+    public ResponseEntity<Map<String, Object>> handleOperationNotPermitted(
+            OperationNotPermittedException ex) {
+
+        return error(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
+    // group-service could not be asked: fail closed. The message is fixed, so no internal
+    // detail (hosts, timeouts, upstream bodies) reaches the client.
+    @ExceptionHandler(GroupServiceUnavailableException.class)
+    public ResponseEntity<Map<String, Object>> handleGroupServiceUnavailable(
+            GroupServiceUnavailableException ex) {
+
+        return error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+    }
+
+    // The record's group or owner changed between the permission check and the write
+    @ExceptionHandler(RecordChangedException.class)
+    public ResponseEntity<Map<String, Object>> handleRecordChanged(RecordChangedException ex) {
+
+        return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    // Same body shape as the existing 404 handlers below
+    private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
+        Map<String, Object> error = new HashMap<>();
+        error.put("status", status.value());
+        error.put("error", status.getReasonPhrase());
+        error.put("message", message);
+
+        return new ResponseEntity<>(error, status);
+    }
+
     // Handle expense not found
     @ExceptionHandler(ExpenseNotFoundException.class)
     public ResponseEntity<Map<String, Object>> handleExpenseNotFound(

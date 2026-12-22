@@ -134,12 +134,17 @@ services:
       DB_USERNAME: circleup
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      # Membership and ownership checks; if group-service is unreachable, requests get 503
+      GROUP_SERVICE_URL: http://group-service:8082
     secrets:
       # Only the public key: this service can check tokens but not create them
       - jwt_public_key
     depends_on:
       postgres:
         condition: service_healthy
+      # "started", not "healthy": group-service has no healthcheck
+      group-service:
+        condition: service_started
     networks:
       - circleup-network
     restart: unless-stopped

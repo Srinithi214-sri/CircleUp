@@ -1,10 +1,10 @@
-
 package com.circleup.expense_service.service;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -15,7 +15,10 @@ import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
 import com.circleup.expense_service.model.Settlement;
 import com.circleup.expense_service.repository.SettlementRepository;
+import com.circleup.expense_service.util.Money;
 
+// Persistence and settlement rules only. The group-membership check for new settlements is in
+// SettlementAccessService, which calls group-service outside these transactions.
 @Service
 public class SettlementService {
 
@@ -33,6 +36,10 @@ public class SettlementService {
             throw new IllegalArgumentException("Settlement amount must be greater than zero");
         }
 
+        if (!Money.hasAtMostTwoDecimals(request.getAmount())) {
+            throw new IllegalArgumentException("Settlement amount must have at most 2 decimal places");
+        }
+
         if (!StringUtils.hasText(request.getGroupId()) ||
                 !StringUtils.hasText(request.getPaidBy()) ||
                 !StringUtils.hasText(request.getPaidTo())) {
@@ -44,7 +51,6 @@ public class SettlementService {
         }
 
         Settlement settlement = new Settlement();
-
         settlement.setSettlementId(UUID.randomUUID().toString());
         settlement.setGroupId(request.getGroupId());
         settlement.setPaidBy(request.getPaidBy());
@@ -68,15 +74,19 @@ public class SettlementService {
         return convertToResponse(settlement);
     }
 
+    // One page of a group's settlement history. Paging, sorting and totals come from the database.
     @Transactional(readOnly = true)
-    public List<SettlementResponse> getAllSettlements() {
+    public Page<SettlementResponse> getGroupSettlements(String groupId, Pageable pageable) {
 
-        return settlementRepository.findAll()
-                .stream()
-                .map(this::convertToResponse)
-                .toList();
+        return settlementRepository.findByGroupId(groupId, pageable)
+                .map(this::convertToResponse);
     }
 
+    /**
+     * Marks a recorded payment as settled. COMPLETED is the only status that can be set; setting
+     * it again changes nothing. Existing CANCELLED rows (if any) are still read, but are never
+     * completed, and this service never sets CANCELLED.
+     */
     @Transactional
     public SettlementResponse updateSettlementStatus(
             String settlementId,
@@ -86,31 +96,25 @@ public class SettlementService {
             throw new IllegalArgumentException("Settlement status is required");
         }
 
+        if (status != SettlementStatus.COMPLETED) {
+            throw new IllegalArgumentException(
+                    "A settlement can only be marked as COMPLETED");
+        }
+
         Settlement settlement = settlementRepository.findById(settlementId)
                 .orElseThrow(() ->
                         new SettlementNotFoundException("Settlement not found"));
 
-        if (settlement.getStatus() == SettlementStatus.COMPLETED
-                && status != SettlementStatus.COMPLETED) {
+        // PENDING -> COMPLETED, or COMPLETED again (no change). A cancelled payment stays cancelled.
+        if (settlement.getStatus() == SettlementStatus.CANCELLED) {
             throw new IllegalArgumentException(
-                    "Completed settlement cannot be reverted");
+                    "A cancelled settlement cannot be marked as COMPLETED");
         }
 
         settlement.setStatus(status);
-
         settlementRepository.save(settlement);
 
         return convertToResponse(settlement);
-    }
-
-    @Transactional
-    public void deleteSettlement(String settlementId) {
-
-        Settlement settlement = settlementRepository.findById(settlementId)
-                .orElseThrow(() ->
-                        new SettlementNotFoundException("Settlement not found"));
-
-        settlementRepository.delete(settlement);
     }
 
     private SettlementResponse convertToResponse(Settlement settlement) {
