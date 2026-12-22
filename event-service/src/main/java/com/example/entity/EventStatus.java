@@ -1,6 +1,7 @@
 package com.example.entity;
 
 public enum EventStatus {
-    CREATED,
+    SCHEDULED,
+    CANCELLED,
     COMPLETED
 }
