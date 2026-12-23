@@ -70,11 +70,15 @@ class ExpenseAccessServiceTest {
     @Mock
     private GroupClient groupClient;
 
+    @Mock
+    private NotificationClient notificationClient;
+
     private ExpenseAccessService accessService;
 
     @BeforeEach
     void setUp() {
-        accessService = new ExpenseAccessService(expenseService, balanceService, new GroupAccess(groupClient));
+        accessService = new ExpenseAccessService(expenseService, balanceService, new GroupAccess(groupClient),
+                notificationClient);
     }
 
     // ---------- helpers ----------
@@ -132,6 +136,33 @@ class ExpenseAccessServiceTest {
             // The caller's own token went to group-service, and the caller (not the payer) is the creator
             verify(groupClient).getGroup(GROUP, caller.token());
             verify(expenseService).createExpense(request, MEMBER);
+        }
+
+        @Test
+        void notificationIsSentOnlyAfterTheExpenseIsSaved() {
+            Caller caller = caller(MEMBER);
+            groupServiceAnswers(caller);
+            ExpenseRequest request = request(GROUP, MEMBER, MEMBER, OWNER);
+            ExpenseResponse created = new ExpenseResponse();
+            when(expenseService.createExpense(request, MEMBER)).thenReturn(created);
+
+            assertThat(accessService.createExpense(request, caller)).isSameAs(created);
+
+            InOrder order = inOrder(expenseService, notificationClient);
+            order.verify(expenseService).createExpense(request, MEMBER);
+            order.verify(notificationClient).expenseCreated(created, caller);
+        }
+
+        @Test
+        void noNotificationWhenTheExpenseIsNotSaved() {
+            Caller caller = caller(MEMBER);
+            groupServiceAnswers(caller);
+            ExpenseRequest request = request(GROUP, MEMBER, MEMBER);
+            when(expenseService.createExpense(request, MEMBER)).thenThrow(new IllegalArgumentException("Invalid"));
+
+            assertThatThrownBy(() -> accessService.createExpense(request, caller))
+                    .isInstanceOf(IllegalArgumentException.class);
+            verifyNoInteractions(notificationClient);
         }
 
         @Test

@@ -127,6 +127,8 @@ services:
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       # Membership and ownership checks; if group-service is unreachable, requests get 503
       GROUP_SERVICE_URL: http://group-service:8082
+      # New-expense notifications over gRPC; if notification-service is down, expenses are still created
+      NOTIFICATION_SERVICE_GRPC_TARGET: static://notification-service:9091
     secrets:
       - jwt_public_key
     depends_on:
