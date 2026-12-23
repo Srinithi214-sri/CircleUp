@@ -11,7 +11,7 @@ export class ApiError extends Error {
 
 const OFFLINE_MESSAGE = "Can't reach CircleUp. Check that the backend is running, then try again.";
 
-async function request(path, { method = 'GET', body, token } = {}) {
+export async function request(path, { method = 'GET', body, token } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;

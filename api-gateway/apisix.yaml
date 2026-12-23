@@ -102,4 +102,17 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
+  # expense-service does not register with Eureka, so the gateway reaches its container directly
+  - id: expense-service
+    uris:
+      - /api/expenses
+      - /api/expenses/*
+      - /api/settlements
+      - /api/settlements/*
+    plugin_config_id: logged-in
+    upstream:
+      type: roundrobin
+      nodes:
+        "expense-service:8083": 1
+
 #END
