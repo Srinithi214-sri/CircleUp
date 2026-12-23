@@ -168,6 +168,36 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  # Holds the browsers' WebSocket connections (/ws) and pushes live updates to them. See realtime-service/README.md
+  realtime-service:
+    build: ./realtime-service
+    environment:
+      SPRING_DATA_REDIS_HOST: valkey
+      SPRING_GRPC_CLIENT_CHANNEL_GROUPS_TARGET: static://group-service:9090
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    secrets:
+      - jwt_public_key
+    ports:
+      - "8087:8087"
+    depends_on:
+      valkey:
+        condition: service_healthy
+      # "started", not "healthy": these two have no healthcheck
+      eureka-server:
+        condition: service_started
+      group-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8087/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
   apisix:
     extends:
       file: api-gateway/docker-compose.yaml

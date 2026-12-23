@@ -23,6 +23,7 @@ docker compose up --build -d
 | Authentication service | http://localhost:8081 |
 | Group service | http://localhost:8082 (Swagger: `/swagger-ui.html`) |
 | Notification service | http://localhost:8086 |
+| Realtime service | ws://localhost:8087/ws (STOMP; see `realtime-service/README.md`) |
 | Eureka dashboard | http://localhost:8761 |
 | PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db` and `notify_db` |
 | Valkey (event bus) | `localhost:6379` |
