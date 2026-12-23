@@ -45,21 +45,27 @@ public class ExpenseAccessService {
     private final ExpenseService expenseService;
     private final BalanceService balanceService;
     private final GroupAccess groupAccess;
+    private final NotificationClient notificationClient;
 
     public ExpenseAccessService(
             ExpenseService expenseService,
             BalanceService balanceService,
-            GroupAccess groupAccess) {
+            GroupAccess groupAccess,
+            NotificationClient notificationClient) {
         this.expenseService = expenseService;
         this.balanceService = balanceService;
         this.groupAccess = groupAccess;
+        this.notificationClient = notificationClient;
     }
 
     public ExpenseResponse createExpense(ExpenseRequest request, Caller caller) {
         normalizeIds(request);
         GroupView group = groupAccess.requireMembership(request.getGroupId(), caller);
         requireParticipantsAreMembers(group, request);
-        return expenseService.createExpense(request, caller.userId());
+        ExpenseResponse created = expenseService.createExpense(request, caller.userId());
+        // The expense is already committed here; a failed notification cannot undo or fail it
+        notificationClient.expenseCreated(created, caller);
+        return created;
     }
 
     // The expense is loaded (in its own read-only transaction) before group-service is asked,

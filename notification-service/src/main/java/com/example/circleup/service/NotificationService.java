@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,12 @@ public class NotificationService {
     //Not @Transactional: a database connection should not be held while waiting for group-service.
     //saveAll() has its own transaction, so either all of them are saved or none.
     public int notifyGroup(UUID groupId, UUID senderId, String type, String message, UUID referenceId) {
+        return notifyMembers(groupId, senderId, type, message, referenceId, memberId -> true);
+    }
+
+    //Same as notifyGroup, but only the members that pass the filter are notified (e.g. an expense's participants)
+    public int notifyMembers(UUID groupId, UUID senderId, String type, String message, UUID referenceId,
+            Predicate<UUID> recipients) {
         Set<UUID> members = groupClient.getMembers(groupId);
         if (!members.contains(senderId)) {
             throw new AccessDeniedException("Only members can notify the group");
@@ -36,6 +43,7 @@ public class NotificationService {
         Instant now = Instant.now();
         List<Notification> notifications = members.stream()
                 .filter(memberId -> !memberId.equals(senderId))
+                .filter(recipients)
                 .map(memberId -> {
                     Notification notification = new Notification();
                     notification.setRecipientId(memberId);

@@ -9,6 +9,9 @@ option java_multiple_files = true;
 service NotificationSender {
   // Notifies every member of the group, except the user whose token is sent with the call
   rpc SendNotification (SendNotificationRequest) returns (SendNotificationReply);
+  // Notifies the participants of a newly created expense who are group members, except its creator.
+  // creator_id must be the user whose token is sent with the call.
+  rpc ExpenseCreated (ExpenseCreatedRequest) returns (SendNotificationReply);
 }
 
 enum NotificationType {
@@ -26,4 +29,14 @@ message SendNotificationRequest {
 
 message SendNotificationReply {
   int32 notified_count = 1;
+}
+
+// All ids are UUIDs written as text
+message ExpenseCreatedRequest {
+  string expense_id = 1;
+  string group_id = 2;
+  string creator_id = 3;
+  string title = 4;
+  int64 amount_cents = 5;              // 90.00 is sent as 9000
+  repeated string participant_ids = 6;
 }

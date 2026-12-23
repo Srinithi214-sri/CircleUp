@@ -18,6 +18,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.example.circleup.grpc.ExpenseCreatedRequest;
 import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
 import com.example.circleup.grpc.SendNotificationRequest;
@@ -145,6 +146,47 @@ class NotificationTest extends IntegrationTest {
 						e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED));
 		expectStatus(Status.Code.UNAUTHENTICATED, token("not-a-uuid"), valid());
 		mockMvc.perform(get("/notifications")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void expenseCreatedNotifiesParticipantsWhoAreMembersExceptTheCreator() throws Exception {
+		String expenseId = UUID.randomUUID().toString();
+		String token = token(asha);
+		ExpenseCreatedRequest request = expenseCreated(asha, expenseId)
+				.addParticipantIds(asha.toString()).addParticipantIds(ravi.toString())
+				.addParticipantIds(outsider.toString()).build();
+
+		int count = stub(token).expenseCreated(request).getNotifiedCount();
+
+		assertThat(count).isEqualTo(1);
+		assertThat(GROUP_SERVICE.lastAuthorization).isEqualTo("Bearer " + token);
+		mockMvc.perform(as(ravi, get("/notifications")))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].message").value("New expense: Dinner (90.00)"))
+				.andExpect(jsonPath("$[0].type").value("EXPENSE"))
+				.andExpect(jsonPath("$[0].groupId").value(groupId))
+				.andExpect(jsonPath("$[0].senderId").value(asha.toString()))
+				.andExpect(jsonPath("$[0].referenceId").value(expenseId));
+		//meera is a member but not a participant; outsider is a participant but not a member
+		expectCount(meera, 0);
+		expectCount(asha, 0);
+		expectCount(outsider, 0);
+	}
+
+	@Test
+	void expenseCreatedRejectsACreatorWhoIsNotTheCaller() throws Exception {
+		ExpenseCreatedRequest request = expenseCreated(asha, UUID.randomUUID().toString())
+				.addParticipantIds(meera.toString()).build();
+
+		assertThatThrownBy(() -> stub(token(ravi)).expenseCreated(request))
+				.isInstanceOfSatisfying(StatusRuntimeException.class,
+						e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
+		expectCount(meera, 0);
+	}
+
+	private ExpenseCreatedRequest.Builder expenseCreated(UUID creator, String expenseId) {
+		return ExpenseCreatedRequest.newBuilder().setExpenseId(expenseId).setGroupId(groupId)
+				.setCreatorId(creator.toString()).setTitle("Dinner").setAmountCents(9000);
 	}
 
 	private SendNotificationRequest.Builder valid() {
