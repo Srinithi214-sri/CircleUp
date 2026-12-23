@@ -4,6 +4,7 @@ import AuthLayout from './components/AuthLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
+import ExpensesRoutes from './features/expenses/ExpensesRoutes.jsx';
 
 // Logged-in users skip the login/register screens.
 function GuestOnly() {
@@ -27,6 +28,7 @@ export default function App() {
       </Route>
       <Route element={<RequireSession />}>
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
       </Route>
       <Route path="*" element={<Navigate to={readSession() ? '/dashboard' : '/login'} replace />} />
     </Routes>
