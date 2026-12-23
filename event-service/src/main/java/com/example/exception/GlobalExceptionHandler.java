@@ -28,6 +28,16 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
+    @ExceptionHandler(GroupNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> groupNotFound(GroupNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(UserNotGroupMemberException.class)
+    public ResponseEntity<ApiErrorResponse> notGroupMember(UserNotGroupMemberException ex) {
+        return error(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
     @ExceptionHandler(RSVPNotFoundException.class)
     public ResponseEntity<ApiErrorResponse> rsvpNotFound(RSVPNotFoundException ex) {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());

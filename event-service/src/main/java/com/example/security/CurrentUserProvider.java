@@ -17,11 +17,7 @@ public class CurrentUserProvider {
     }
 
     public UUID currentUserId() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (!(authentication instanceof JwtAuthenticationToken jwtAuthentication)) {
-            throw new InvalidUserIdentityException("Authenticated JWT does not contain a usable user identity");
-        }
-        Object claim = jwtAuthentication.getToken().getClaims().get(userIdClaim);
+        Object claim = currentJwt().getToken().getClaims().get(userIdClaim);
         if (claim == null) {
             throw new InvalidUserIdentityException("JWT is missing the configured user ID claim");
         }
@@ -30,5 +26,17 @@ public class CurrentUserProvider {
         } catch (IllegalArgumentException exception) {
             throw new InvalidUserIdentityException("JWT user ID claim is not a UUID");
         }
+    }
+
+    public String currentToken() {
+        return currentJwt().getToken().getTokenValue();
+    }
+
+    private JwtAuthenticationToken currentJwt() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!(authentication instanceof JwtAuthenticationToken jwtAuthentication)) {
+            throw new InvalidUserIdentityException("Authenticated JWT does not contain a usable user identity");
+        }
+        return jwtAuthentication;
     }
 }

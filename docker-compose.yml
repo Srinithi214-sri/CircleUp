@@ -148,6 +148,7 @@ services:
       SPRING_DATA_REDIS_HOST: valkey
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
     secrets:
       - jwt_public_key
     ports:
@@ -158,6 +159,8 @@ services:
       eureka-server:
         condition: service_started
       valkey:
+        condition: service_started
+      group-service:
         condition: service_started
     networks:
       - circleup-network
