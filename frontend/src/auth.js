@@ -12,6 +12,22 @@ export function clearToken() {
   localStorage.removeItem(KEY);
 }
 
+// Where to go after logging in, when a logged-out person opened a link such as /join/K7QM3XPA9R.
+// sessionStorage, not router state, so it survives switching between the login and register forms.
+const AFTER_LOGIN_KEY = 'circleup.afterLogin';
+
+export function rememberDestination(path) {
+  sessionStorage.setItem(AFTER_LOGIN_KEY, path);
+}
+
+/** The remembered page (and forgets it), or /dashboard. */
+export function takeDestination() {
+  const path = sessionStorage.getItem(AFTER_LOGIN_KEY);
+  sessionStorage.removeItem(AFTER_LOGIN_KEY);
+  // Only paths inside this app, never a full address someone could have planted
+  return path && path.startsWith('/') && !path.startsWith('//') ? path : '/dashboard';
+}
+
 function decodePayload(token) {
   const part = token.split('.')[1];
   if (!part) return null;

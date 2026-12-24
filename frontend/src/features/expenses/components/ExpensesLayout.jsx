@@ -47,9 +47,9 @@ export default function ExpensesLayout() {
     <div className="exp">
       <header className="dash__bar">
         <Wordmark className="wordmark--light" />
-        <Link className="button button--ghost exp-back" to="/dashboard">
+        <Link className="button button--ghost exp-back" to={`/groups/${groupId}`}>
           <ChevronLeftIcon />
-          Your groups
+          Back to circle
         </Link>
       </header>
 

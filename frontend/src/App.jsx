@@ -1,19 +1,26 @@
-import { Navigate, Outlet, Route, Routes } from 'react-router';
-import { readSession } from './auth.js';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
+import { readSession, rememberDestination } from './auth.js';
 import AuthLayout from './components/AuthLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
-import DashboardPage from './pages/DashboardPage.jsx';
 import ExpensesRoutes from './features/expenses/ExpensesRoutes.jsx';
+import GroupsLayout from './features/groups/GroupsLayout.jsx';
+import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
+import CircleRoute from './features/groups/pages/CirclePage.jsx';
+import JoinPage from './features/groups/pages/JoinPage.jsx';
 
 // Logged-in users skip the login/register screens.
 function GuestOnly() {
   return readSession() ? <Navigate to="/dashboard" replace /> : <Outlet />;
 }
 
-// Anyone without a valid token is sent to log in.
+// Anyone without a valid token is sent to log in, and brought back to the page they wanted afterwards
+// (for example an invite link, /join/K7QM3XPA9R).
 function RequireSession() {
-  return readSession() ? <Outlet /> : <Navigate to="/login" replace />;
+  const location = useLocation();
+  if (readSession()) return <Outlet />;
+  if (location.pathname !== '/dashboard') rememberDestination(location.pathname + location.search);
+  return <Navigate to="/login" replace />;
 }
 
 export default function App() {
@@ -27,7 +34,12 @@ export default function App() {
         </Route>
       </Route>
       <Route element={<RequireSession />}>
-        <Route path="/dashboard" element={<DashboardPage />} />
+        {/* Circles (group-service): the sidebar stays put while you switch between circles */}
+        <Route element={<GroupsLayout />}>
+          <Route path="/dashboard" element={<NoCirclePage />} />
+          <Route path="/groups/:groupId" element={<CircleRoute />} />
+        </Route>
+        <Route path="/join/:code" element={<JoinPage />} />
         <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
       </Route>
       <Route path="*" element={<Navigate to={readSession() ? '/dashboard' : '/login'} replace />} />
