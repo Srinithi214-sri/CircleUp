@@ -9,7 +9,7 @@ global_rules:
 
       # Websites that browsers allow to call the API. Add the real frontend address here.
       cors:
-        allow_origins: "http://localhost:3000,http://localhost:5173"
+        allow_origins: "http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085"
         allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
         allow_headers: "Authorization,Content-Type,X-Request-Id"
         expose_headers: "X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset"
@@ -68,6 +68,26 @@ routes:
     plugin_config_id: logged-in
     upstream:
       service_name: AUTHENTICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # More specific than the Group Service route for group history.
+  - id: chat-history
+    uri: /groups/*/messages
+    priority: 10
+    plugin_config_id: logged-in
+    upstream:
+      service_name: CHAT-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # The browser sends its bearer token in the STOMP CONNECT frame, after HTTP upgrade.
+  # Chat Service authenticates CONNECT and checks each group subscription.
+  - id: chat-websocket
+    uri: /ws
+    enable_websocket: true
+    upstream:
+      service_name: CHAT-SERVICE
       discovery_type: eureka
       type: roundrobin
 

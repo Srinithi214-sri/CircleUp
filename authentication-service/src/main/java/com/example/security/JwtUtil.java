@@ -24,12 +24,8 @@ public class JwtUtil {
 
 
     public String generateToken(UserDetails userDetails) {
-
-        CustomUserDetails customUserDetails = (CustomUserDetails) userDetails;
-
-        return Jwts.builder()
+        JwtBuilder token = Jwts.builder()
                 .subject(userDetails.getUsername())
-                .claim("userId", customUserDetails.getId().toString())
                 .claim("role", userDetails.getAuthorities().stream()
                         .findFirst()
                         .orElseThrow()
@@ -37,9 +33,8 @@ public class JwtUtil {
                         .replaceFirst("^ROLE_", ""))
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expiration))
-                .signWith(privateKey, Jwts.SIG.RS256)
-                .compact();
-    }
+                .signWith(privateKey, Jwts.SIG.RS256);
+
         // The other services use this id to know who is making the request,
         // and the name to show them to other people (for example in a group's member list)
         if (userDetails instanceof CustomerUserDetails customerUserDetails) {
