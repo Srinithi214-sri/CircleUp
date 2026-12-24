@@ -68,9 +68,3 @@ export async function register(user) {
   const text = await request('/users/register', { method: 'POST', body: user });
   return text ? JSON.parse(text) : null;
 }
-
-/** GET /groups: the groups the logged-in user belongs to. */
-export async function getMyGroups(token, { page = 0, size = 20 } = {}) {
-  const text = await request(`/groups?page=${page}&size=${size}`, { token });
-  return JSON.parse(text);
-}

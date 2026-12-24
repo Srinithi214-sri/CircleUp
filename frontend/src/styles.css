@@ -437,11 +437,7 @@ a:hover {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 22%, transparent);
 }
 
-/* ---------- Dashboard ---------- */
-.dash {
-  min-height: 100dvh;
-}
-
+/* ---------- App bar (used by the expense screens) ---------- */
 .dash__bar {
   display: flex;
   align-items: center;
@@ -454,143 +450,6 @@ a:hover {
 
 .dash__bar :focus-visible {
   outline-color: var(--paper);
-}
-
-.dash__account {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-width: 0;
-}
-
-.dash__avatar {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 50%;
-  background: var(--paper);
-  color: var(--blue);
-  font-weight: 600;
-  font-size: 0.875rem;
-}
-
-.dash__name {
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dash__main {
-  max-width: 52rem;
-  margin: 0 auto;
-  padding: clamp(2rem, 6vw, 4rem) clamp(1.25rem, 5vw, 3rem);
-}
-
-.dash__title {
-  font-family: var(--display);
-  font-weight: 600;
-  font-size: clamp(2rem, 1.4rem + 2.4vw, 3rem);
-  line-height: 1.1;
-  letter-spacing: -0.03em;
-  color: var(--blue);
-}
-
-.dash__section {
-  margin-top: 2.5rem;
-}
-
-.dash__heading {
-  font-size: 0.875rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.dash__state {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1rem;
-  margin-top: 1rem;
-  padding: 1.5rem;
-  border: 1.5px dashed var(--line);
-  border-radius: 1rem;
-  color: var(--muted);
-}
-
-.dash__state--empty {
-  gap: 0.25rem;
-}
-
-.dash__empty-title {
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.group-list {
-  display: grid;
-  gap: 0.75rem;
-  margin: 1rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.group-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem 1.25rem;
-  border: 1.5px solid var(--line);
-  border-radius: 1rem;
-  background: var(--field);
-}
-
-.group-card__badge {
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 50%;
-  background: var(--blue);
-  color: var(--paper);
-  font-family: var(--display);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.group-card__name {
-  font-weight: 600;
-}
-
-.group-card__desc {
-  color: var(--muted);
-  font-size: 0.9375rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.group-card__meta {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-  white-space: nowrap;
-}
-
-.group-card__role {
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--blue) 9%, var(--paper));
-  color: var(--blue);
-  font-weight: 600;
-  font-size: 0.75rem;
 }
 
 /* ---------- Animations ---------- */
@@ -669,18 +528,6 @@ a:hover {
 @media (max-width: 520px) {
   .field-row {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dash__name {
-    display: none;
-  }
-
-  .group-card {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .group-card__meta {
-    grid-column: 2;
   }
 }
 
