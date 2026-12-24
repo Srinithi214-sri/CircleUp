@@ -22,7 +22,7 @@ docker compose up --build -d
 | API gateway (use this one) | http://localhost:9080 |
 | Authentication service | http://localhost:8081 |
 | Group service | http://localhost:8082 (Swagger: `/swagger-ui.html`) |
-| Notification service | http://localhost:8086 |
+| Notification service | http://localhost:8086, and live updates at ws://localhost:8086/ws (STOMP; see `notification-service/README.md`) |
 | Eureka dashboard | http://localhost:8761 |
 | PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db` and `notify_db` |
 | Valkey (event bus) | `localhost:6379` |
@@ -98,7 +98,7 @@ The frontend uses REST through the gateway. The services call each other with gR
 
 To call one of them, copy its `.proto` file into your service's `src/main/proto`. If a contract changes, update every copy.
 
-Every call must carry the user's token, like a REST request. `GrpcClientConfiguration` in the notification service shows how to send it. `SendNotification` uses the token to know who the sender is, and notifies the group's other members. Set a deadline on each call, and decide what your service does if the call fails: for example, an expense should still be saved when the notification service is down.
+Every call must carry the user's token, like a REST request. `service/GroupClient` in the notification service shows how to send it. `SendNotification` uses the token to know who the sender is, and notifies the group's other members. Set a deadline on each call, and decide what your service does if the call fails: for example, an expense should still be saved when the notification service is down.
 
 ### Events between the services
 
@@ -106,7 +106,8 @@ gRPC is for asking another service something and waiting for the answer. For "th
 
 | Stream | Published by | Fields | Read by |
 |---|---|---|---|
-| `circleup:group-events` | Group service | `type` = `GROUP_DELETED`, `groupId` | Notification service: deletes the group's notifications |
+| `circleup:group-events` | Group service | `type` = `GROUP_DELETED`, `groupId` | Notification service: deletes the group's notifications, and stops live updates for that group |
+| `circleup:realtime-events` | Any service (chat, expense, notification, ...) | `type`, `target` = `group:<id>` or `user:<id>`, `payload` (JSON) | Notification service: pushes it to the browsers over WebSocket. See [notification-service/README.md](notification-service/README.md) |
 
 The fields are a contract between services, like a `.proto` file. To react to group events in your service (for example, to delete a group's events or expenses), copy `events/GroupEventListener` and `events/GroupEventsConfiguration` from the notification service, add `spring-boot-starter-data-redis`, and use your own consumer group name. Valkey remembers what each consumer group has read, so a service that was down catches up when it starts again.
 

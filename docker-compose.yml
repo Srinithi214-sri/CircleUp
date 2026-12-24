@@ -89,6 +89,8 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  # Saves notifications (REST /notifications, gRPC :9091), and holds the browsers' WebSocket
+  # connections (/ws) to push live updates and call signals. See notification-service/README.md
   notification-service:
     build: ./notification-service
     environment:
@@ -105,10 +107,19 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      valkey:
+        condition: service_healthy
+      # "started", not "healthy": these two have no healthcheck
       eureka-server:
         condition: service_started
-      valkey:
+      group-service:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8086/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
     networks:
       - circleup-network
     restart: unless-stopped

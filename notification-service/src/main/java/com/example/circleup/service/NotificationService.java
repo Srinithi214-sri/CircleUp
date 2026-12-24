@@ -10,19 +10,27 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.circleup.dto.NotificationResponse;
 import com.example.circleup.exception.NotificationNotFoundException;
 import com.example.circleup.model.Notification;
+import com.example.circleup.realtime.delivery.RealtimeEventPublisher;
 import com.example.circleup.repository.NotificationRepository;
 
 @Service
 public class NotificationService {
 
+    //What the recipient's browser receives on /user/queue/updates when a notification is saved
+    public static final String LIVE_UPDATE_TYPE = "NOTIFICATION_CREATED";
+
     private final NotificationRepository notificationRepository;
     private final GroupClient groupClient;
+    private final RealtimeEventPublisher realtimeEvents;
 
-    public NotificationService(NotificationRepository notificationRepository, GroupClient groupClient) {
+    public NotificationService(NotificationRepository notificationRepository, GroupClient groupClient,
+            RealtimeEventPublisher realtimeEvents) {
         this.notificationRepository = notificationRepository;
         this.groupClient = groupClient;
+        this.realtimeEvents = realtimeEvents;
     }
 
     //Saves a notification for every member of the group except the sender. Returns how many were saved.
@@ -56,7 +64,15 @@ public class NotificationService {
                     return notification;
                 })
                 .toList();
-        return notificationRepository.saveAll(notifications).size();
+        List<Notification> saved = notificationRepository.saveAll(notifications);
+
+        //Only after saving: a browser told "new notification" may fetch the list straight away.
+        //The same shape as GET /notifications returns, so the frontend can add it to the list as it is.
+        for (Notification notification : saved) {
+            realtimeEvents.publishToUser(notification.getRecipientId(), LIVE_UPDATE_TYPE,
+                    NotificationResponse.from(notification));
+        }
+        return saved.size();
     }
 
     //The user's 50 newest notifications, newest first

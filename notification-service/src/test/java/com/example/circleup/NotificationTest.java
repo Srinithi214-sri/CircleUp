@@ -2,6 +2,11 @@ package com.example.circleup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -13,11 +18,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.example.circleup.dto.NotificationResponse;
 import com.example.circleup.grpc.ExpenseCreatedRequest;
 import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
@@ -89,6 +96,26 @@ class NotificationTest extends IntegrationTest {
 		}
 		expectCount(asha, 0);
 		expectCount(outsider, 0);
+	}
+
+	@Test
+	void pushesEachNewNotificationLiveToItsRecipient() throws Exception {
+		stub(token(asha)).sendNotification(valid().build());
+
+		ArgumentCaptor<NotificationResponse> pushed = ArgumentCaptor.forClass(NotificationResponse.class);
+		verify(realtimeEvents).publishToUser(eq(ravi), eq("NOTIFICATION_CREATED"), pushed.capture());
+		verify(realtimeEvents).publishToUser(eq(meera), eq("NOTIFICATION_CREATED"), any());
+		verifyNoMoreInteractions(realtimeEvents);
+		//The pushed notification is the saved one, the same as GET /notifications returns
+		String listed = mockMvc.perform(as(ravi, get("/notifications"))).andReturn().getResponse().getContentAsString();
+		assertThat(pushed.getValue().id().toString()).isEqualTo(JsonPath.read(listed, "$[0].id"));
+		assertThat(pushed.getValue().message()).isEqualTo("Asha added Dinner");
+	}
+
+	@Test
+	void pushesNothingWhenNothingIsSaved() {
+		expectStatus(Status.Code.PERMISSION_DENIED, token(outsider), valid());
+		verifyNoInteractions(realtimeEvents);
 	}
 
 	@Test
