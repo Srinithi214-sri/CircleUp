@@ -680,6 +680,111 @@
   font-size: 14px;
 }
 
+/* ---------- Balance summary (pinned above the thread) ---------- */
+.balance-card,
+.balance-note {
+  width: min(520px, calc(100% - 2 * var(--gutter)));
+  margin: 22px auto 0;
+}
+
+.balance-card {
+  padding: 18px 20px 16px;
+  border-radius: 22px;
+  background: var(--blue);
+  color: var(--paper);
+}
+
+.balance-card :focus-visible {
+  outline-color: var(--paper);
+}
+
+.balance-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.balance-card__label {
+  color: var(--on-blue-muted);
+  font-size: 13px;
+}
+
+.balance-card__amount {
+  margin-top: 2px;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 34px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.balance-card__action {
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.balance-card__action:hover {
+  background: var(--field);
+  color: var(--blue-deep);
+}
+
+.balance-card__lines {
+  margin: 14px 0 0;
+  padding: 10px 0 0;
+  border-top: 1.5px solid var(--veil-14);
+  list-style: none;
+}
+
+.balance-card__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.balance-card__line-amount {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.balance-card__more {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--on-blue-muted);
+  font-size: 13px;
+}
+
+.balance-card__more:hover {
+  color: var(--paper);
+}
+
+/* Settled up, or the balance couldn't load: a quiet line instead of the card */
+.balance-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--paper-tint);
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
 /* ---------- Composer ---------- */
 .composer {
   position: sticky;
