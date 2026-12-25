@@ -5,7 +5,9 @@ import { saveToken, takeDestination } from '../auth.js';
 import Field from '../components/Field.jsx';
 import PasswordField from '../components/PasswordField.jsx';
 
+// The same limits as authentication-service (UserDTO): 8 to 72 characters
 const MIN_PASSWORD = 8;
+const MAX_PASSWORD = 72;
 
 // Yesterday in local time as YYYY-MM-DD: the backend requires a date of birth in the past.
 function yesterday() {
@@ -29,6 +31,7 @@ function validate(v) {
 
   if (!v.password) errors.password = 'Choose a password.';
   else if (v.password.length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters.`;
+  else if (v.password.length > MAX_PASSWORD) errors.password = `Use ${MAX_PASSWORD} characters or fewer.`;
 
   if (!v.dateOfBirth) errors.dateOfBirth = 'Enter your date of birth.';
   else if (v.dateOfBirth > yesterday()) errors.dateOfBirth = 'Date of birth must be in the past.';
