@@ -55,6 +55,8 @@ public class EventService {
 
     @Transactional(readOnly = true)
     public List<EventResponse> getEventsByGroup(UUID groupId) {
+        // Members only, checked before the cache: the cached list is shared by everyone who asks.
+        requireMember(groupId);
         // Return the cached list when present; otherwise load and cache the PostgreSQL result.
         return eventCache.getGroupEvents(groupId).orElseGet(() -> {
             List<EventResponse> events = eventRepository.findAllByGroupIdOrderByStartDateTimeAsc(groupId)
@@ -67,11 +69,14 @@ public class EventService {
     @Transactional(readOnly = true)
     public EventResponse getEventById(UUID eventId) {
         // Use cache-aside lookup and never cache a missing event result.
-        return eventCache.getEvent(eventId).orElseGet(() -> {
-            EventResponse event = toResponse(findEvent(eventId));
-            eventCache.cacheEvent(eventId, event);
-            return event;
+        EventResponse event = eventCache.getEvent(eventId).orElseGet(() -> {
+            EventResponse loaded = toResponse(findEvent(eventId));
+            eventCache.cacheEvent(eventId, loaded);
+            return loaded;
         });
+        // Checked for cached events too: only members of the event's group may see it.
+        requireMember(event.groupId());
+        return event;
     }
 
     @Transactional
@@ -113,6 +118,12 @@ public class EventService {
 
     private Event findEvent(UUID eventId) {
         return eventRepository.findById(eventId).orElseThrow(() -> new EventNotFoundException(eventId));
+    }
+
+    void requireMember(UUID groupId) {
+        if (!groupMembershipVerifier.isMember(groupId, currentUserProvider.currentUserId())) {
+            throw new UnauthorizedEventOperationException("Only members of the group can see its events");
+        }
     }
 
     private void requireCreator(Event event) {

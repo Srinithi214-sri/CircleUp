@@ -3,9 +3,11 @@ package com.example.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.example.cache.EventCache;
@@ -17,6 +19,7 @@ import com.example.entity.EventStatus;
 import com.example.entity.RsvpStatus;
 import com.example.exception.EventAlreadyCancelledException;
 import com.example.exception.GroupMembershipVerificationUnavailableException;
+import com.example.exception.UnauthorizedEventOperationException;
 import com.example.repository.EventRSVPRepository;
 import com.example.security.CurrentUserProvider;
 import java.time.LocalDateTime;
@@ -94,6 +97,15 @@ class EventRSVPServiceTest {
         assertThrows(GroupMembershipVerificationUnavailableException.class,
                 () -> service.submit(eventId, RsvpStatus.YES));
         verify(rsvpRepository, never()).save(any());
+    }
+
+    @Test
+    void outsidersCannotSeeWhoIsComing() {
+        doThrow(new UnauthorizedEventOperationException("Only members of the group can see its events"))
+                .when(eventService).requireMember(event.getGroupId());
+
+        assertThrows(UnauthorizedEventOperationException.class, () -> service.getPoll(eventId));
+        verifyNoInteractions(rsvpRepository);
     }
 
     @Test

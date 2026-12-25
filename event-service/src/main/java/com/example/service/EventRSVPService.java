@@ -50,8 +50,9 @@ public class EventRSVPService {
 
     @Transactional(readOnly = true)
     public RSVPListResponse getPoll(UUID eventId) {
+        // Only members of the event's group may see who is coming.
+        eventService.requireMember(eventService.requireEvent(eventId).getGroupId());
         // Load poll members from PostgreSQL and use cached aggregate counts when available.
-        eventService.requireEvent(eventId);
         List<RSVPResponse> responses = rsvpRepository.findAllByEvent_EventIdOrderByCreatedAtAsc(eventId)
                 .stream().map(this::toResponse).toList();
         List<RSVPResponse> yes = byStatus(responses, RsvpStatus.YES);

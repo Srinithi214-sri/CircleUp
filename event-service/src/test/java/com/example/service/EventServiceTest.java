@@ -116,6 +116,28 @@ class EventServiceTest {
     }
 
     @Test
+    void outsidersCannotListAGroupsEvents() {
+        UUID groupId = UUID.randomUUID();
+        when(groupMembershipVerifier.isMember(groupId, userId)).thenReturn(false);
+
+        assertThrows(UnauthorizedEventOperationException.class, () -> service.getEventsByGroup(groupId));
+        verifyNoInteractions(eventRepository);
+    }
+
+    @Test
+    void outsidersCannotSeeAnEventEvenWhenItIsCached() {
+        UUID groupId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        LocalDateTime start = LocalDateTime.now().plusDays(1);
+        when(eventCache.getEvent(eventId)).thenReturn(Optional.of(new EventResponse(eventId, groupId, UUID.randomUUID(),
+                "Title", null, "Hall", start, start.plusHours(1), EventStatus.SCHEDULED, start, start)));
+        assertEquals(eventId, service.getEventById(eventId).eventId());
+
+        when(groupMembershipVerifier.isMember(groupId, userId)).thenReturn(false);
+        assertThrows(UnauthorizedEventOperationException.class, () -> service.getEventById(eventId));
+    }
+
+    @Test
     void rejectsEndTimeBeforeStartTime() {
         EventRequest request = request(LocalDateTime.now().plusDays(2), LocalDateTime.now().plusDays(1));
         assertThrows(InvalidEventDateException.class, () -> service.createEvent(UUID.randomUUID(), request));
