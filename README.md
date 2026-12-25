@@ -94,7 +94,7 @@ The frontend uses REST through the gateway. The services call each other with gR
 | Server | Address | Methods | Contract |
 |---|---|---|---|
 | Group service | `group-service:9090` | `IsMember`, `GetMembers` | [group.proto](group-service/src/main/proto/group.proto) |
-| Notification service | `notification-service:9091` | `SendNotification` | [notification.proto](notification-service/src/main/proto/notification.proto) |
+| Notification service | `notification-service:9091` | `SendNotification`, `ExpenseCreated`, `PaymentCompleted` | [notification.proto](notification-service/src/main/proto/notification.proto) |
 
 To call one of them, copy its `.proto` file into your service's `src/main/proto`. If a contract changes, update every copy.
 
@@ -107,6 +107,7 @@ gRPC is for asking another service something and waiting for the answer. For "th
 | Stream | Published by | Fields | Read by |
 |---|---|---|---|
 | `circleup:group-events` | Group service | `type` = `GROUP_DELETED`, `groupId` | Notification service: deletes the group's notifications, and stops live updates for that group |
+| `circleup:group-events` | Group service | `type` = `MEMBER_REMOVED`, `groupId`, `userId` (someone left or was removed) | Notification service: stops that user's live updates for the group, and tells their open pages, which take the group off their list |
 | `circleup:realtime-events` | Any service (chat, expense, notification, ...) | `type`, `target` = `group:<id>` or `user:<id>`, `payload` (JSON) | Notification service: pushes it to the browsers over WebSocket. See [notification-service/README.md](notification-service/README.md) |
 
 The fields are a contract between services, like a `.proto` file. To react to group events in your service (for example, to delete a group's events or expenses), copy `events/GroupEventListener` and `events/GroupEventsConfiguration` from the notification service, add `spring-boot-starter-data-redis`, and use your own consumer group name. Valkey remembers what each consumer group has read, so a service that was down catches up when it starts again.
