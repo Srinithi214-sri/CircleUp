@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.example.cache.EventCache;
@@ -13,6 +15,7 @@ import com.example.dto.EventRequest;
 import com.example.dto.EventResponse;
 import com.example.entity.Event;
 import com.example.entity.EventRsvp;
+import com.example.entity.EventStatus;
 import com.example.entity.RsvpStatus;
 import com.example.exception.InvalidEventDateException;
 import com.example.exception.UnauthorizedEventOperationException;
@@ -37,13 +40,14 @@ class EventServiceTest {
     @Mock CurrentUserProvider currentUserProvider;
     @Mock EventCache eventCache;
     @Mock GroupMembershipVerifier groupMembershipVerifier;
+    @Mock EventNotifier eventNotifier;
     private EventService service;
     private final UUID userId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
         service = new EventService(eventRepository, rsvpRepository, currentUserProvider,
-                groupMembershipVerifier, eventCache);
+                groupMembershipVerifier, eventCache, eventNotifier);
         lenient().when(currentUserProvider.currentUserId()).thenReturn(userId);
         lenient().when(groupMembershipVerifier.isMember(any(), any())).thenReturn(true);
     }
@@ -61,6 +65,36 @@ class EventServiceTest {
         verify(rsvpRepository).save(rsvpCaptor.capture());
         assertEquals(userId, rsvpCaptor.getValue().getUserId());
         assertEquals(RsvpStatus.YES, rsvpCaptor.getValue().getStatus());
+        // The circle hears about it once the event is saved
+        verify(eventNotifier).eventCreatedAfterCommit(any(Event.class));
+    }
+
+    @Test
+    void cancellingAnEventNotifiesTheCircleOnce() {
+        Event event = Event.create(UUID.randomUUID(), userId, "Title", null, "Hall",
+                LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1));
+        when(eventRepository.findById(any())).thenReturn(Optional.of(event));
+        EventRequest cancel = request(LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1));
+        cancel.setStatus(EventStatus.CANCELLED);
+
+        service.updateEvent(UUID.randomUUID(), cancel);
+        verify(eventNotifier).eventCancelledAfterCommit(event);
+
+        // Saving the cancelled event again announces nothing new
+        service.updateEvent(UUID.randomUUID(), cancel);
+        verify(eventNotifier, times(1)).eventCancelledAfterCommit(any());
+    }
+
+    @Test
+    void otherEditsDoNotNotify() {
+        Event event = Event.create(UUID.randomUUID(), userId, "Title", null, "Hall",
+                LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1));
+        when(eventRepository.findById(any())).thenReturn(Optional.of(event));
+
+        service.updateEvent(UUID.randomUUID(),
+                request(LocalDateTime.now().plusDays(3), LocalDateTime.now().plusDays(3).plusHours(1)));
+
+        verifyNoInteractions(eventNotifier);
     }
 
     @Test
@@ -78,6 +112,7 @@ class EventServiceTest {
 
         assertThrows(UserNotGroupMemberException.class, () -> service.createEvent(groupId, request));
         verify(eventRepository, never()).save(any());
+        verifyNoInteractions(eventNotifier);
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.example.dto.EventResponse;
 import com.example.cache.EventCache;
 import com.example.entity.Event;
 import com.example.entity.EventRsvp;
+import com.example.entity.EventStatus;
 import com.example.entity.RsvpStatus;
 import com.example.exception.EventNotFoundException;
 import com.example.exception.InvalidEventDateException;
@@ -28,6 +29,7 @@ public class EventService {
     private final CurrentUserProvider currentUserProvider;
     private final GroupMembershipVerifier groupMembershipVerifier;
     private final EventCache eventCache;
+    private final EventNotifier eventNotifier;
 
     @Transactional
     public EventResponse createEvent(UUID groupId, EventRequest request) {
@@ -47,6 +49,7 @@ public class EventService {
         saved.addRsvp(creatorRsvp);
         rsvpRepository.save(creatorRsvp);
         eventCache.invalidateGroupEventsAfterCommit(groupId);
+        eventNotifier.eventCreatedAfterCommit(saved);
         return toResponse(saved);
     }
 
@@ -77,9 +80,14 @@ public class EventService {
         Event event = findEvent(eventId);
         requireCreator(event);
         validateDateRange(request.getStartDateTime(), request.getEndDateTime());
+        boolean wasCancelled = event.getStatus() == EventStatus.CANCELLED;
         event.update(request.getTitle(), request.getDescription(), request.getLocation(),
                 request.getStartDateTime(), request.getEndDateTime(), request.getStatus());
         eventCache.invalidateEventAndGroupAfterCommit(eventId, event.getGroupId());
+        // Only the change to CANCELLED is announced; saving a cancelled event again is not
+        if (!wasCancelled && event.getStatus() == EventStatus.CANCELLED) {
+            eventNotifier.eventCancelledAfterCommit(event);
+        }
         return toResponse(event);
     }
 

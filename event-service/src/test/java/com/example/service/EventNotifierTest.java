@@ -1,0 +1,111 @@
+package com.example.service;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.example.circleup.grpc.NotificationSenderGrpc;
+import com.example.circleup.grpc.NotificationType;
+import com.example.circleup.grpc.SendNotificationRequest;
+import com.example.entity.Event;
+import io.grpc.Status;
+import java.time.LocalDateTime;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+@ExtendWith(MockitoExtension.class)
+class EventNotifierTest {
+    @Mock NotificationSenderGrpc.NotificationSenderBlockingStub notifications;
+
+    private final UUID groupId = UUID.randomUUID();
+    private final UUID eventId = UUID.randomUUID();
+    private EventNotifier notifier;
+
+    @BeforeEach
+    void setUp() {
+        notifier = new EventNotifier(notifications);
+        lenient().when(notifications.withDeadlineAfter(eq(2L), eq(TimeUnit.SECONDS))).thenReturn(notifications);
+    }
+
+    @AfterEach
+    void endTransaction() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    private Event meetup() {
+        Event event = Event.create(groupId, UUID.randomUUID(), "  CircleUp meetup ", null, "Community Hall",
+                LocalDateTime.of(2026, 12, 28, 18, 0), LocalDateTime.of(2026, 12, 28, 20, 0));
+        ReflectionTestUtils.setField(event, "eventId", eventId);
+        return event;
+    }
+
+    private SendNotificationRequest sent() {
+        ArgumentCaptor<SendNotificationRequest> request = ArgumentCaptor.forClass(SendNotificationRequest.class);
+        verify(notifications).sendNotification(request.capture());
+        return request.getValue();
+    }
+
+    @Test
+    void newEventNotifiesTheCircleWithALinkToTheEvent() {
+        notifier.eventCreatedAfterCommit(meetup());
+
+        SendNotificationRequest request = sent();
+        assertEquals(groupId.toString(), request.getGroupId());
+        assertEquals(NotificationType.EVENT, request.getType());
+        assertEquals("New event: CircleUp meetup (28 Dec, 18:00)", request.getMessage());
+        assertEquals(eventId.toString(), request.getReferenceId());
+    }
+
+    @Test
+    void cancelledEventSaysSo() {
+        notifier.eventCancelledAfterCommit(meetup());
+
+        assertEquals("Event cancelled: CircleUp meetup (28 Dec, 18:00)", sent().getMessage());
+    }
+
+    @Test
+    void insideATransactionNothingIsSentUntilItCommits() {
+        TransactionSynchronizationManager.initSynchronization();
+
+        notifier.eventCreatedAfterCommit(meetup());
+        verify(notifications, never()).sendNotification(any());
+
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        assertEquals("New event: CircleUp meetup (28 Dec, 18:00)", sent().getMessage());
+    }
+
+    @Test
+    void aRolledBackTransactionSendsNothing() {
+        TransactionSynchronizationManager.initSynchronization();
+
+        notifier.eventCreatedAfterCommit(meetup());
+        TransactionSynchronizationManager.getSynchronizations()
+                .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+
+        verify(notifications, never()).sendNotification(any());
+    }
+
+    @Test
+    void aFailedNotificationNeverFailsTheRequest() {
+        when(notifications.sendNotification(any())).thenThrow(Status.UNAVAILABLE.asRuntimeException());
+
+        assertDoesNotThrow(() -> notifier.eventCreatedAfterCommit(meetup()));
+    }
+}

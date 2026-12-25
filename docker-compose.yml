@@ -162,6 +162,8 @@ services:
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
       GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      # New and cancelled events notify the circle over gRPC; if notification-service is down, events still save
+      NOTIFICATION_SERVICE_GRPC_TARGET: static://notification-service:9091
     secrets:
       - jwt_public_key
     ports:
