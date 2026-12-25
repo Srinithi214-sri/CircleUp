@@ -20,7 +20,7 @@ public class UserService {
     private PasswordEncoder passwordEncoder;
 
     public boolean ifAlreadyExists(String email){
-        return userRepository.existsByEmail(email);
+        return userRepository.existsByEmail(User.normalizeEmail(email));
     }
 
     public UserResponse registerUser(UserDTO userDTO){

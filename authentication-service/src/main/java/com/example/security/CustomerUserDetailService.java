@@ -13,7 +13,7 @@ public class CustomerUserDetailService implements UserDetailsService {
     private UserRepository userRepository;
 
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException{
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findByEmail(User.normalizeEmail(email))
                 .orElseThrow(() -> new UsernameNotFoundException(email + " not found"));
 
         return new CustomerUserDetails(user);

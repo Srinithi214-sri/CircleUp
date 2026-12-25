@@ -76,6 +76,15 @@ class UserServiceTest {
     }
 
     @Test
+    void rejectsTheSameEmailInDifferentCapitalLetters() {
+        userService.registerUser(validUser("first@example.com", null, "password-one"));
+
+        assertThrows(UserAlreadyExistsException.class,
+                () -> userService.registerUser(validUser("First@Example.com", null, "password-two")));
+        assertEquals(1, users.size());
+    }
+
+    @Test
     void allowsManyUsersWithoutAPhoneNumber() {
         userService.registerUser(validUser("first@example.com", null, "password-one"));
         userService.registerUser(validUser("second@example.com", null, "password-two"));

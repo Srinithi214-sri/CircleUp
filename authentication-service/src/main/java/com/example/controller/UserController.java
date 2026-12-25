@@ -29,12 +29,6 @@ public class UserController {
     @Autowired
     private JwtUtil jwtUtil;
 
-    @GetMapping("/dashboard")
-    public ResponseEntity<String> dashboard(){
-        return ResponseEntity
-                .status(HttpStatus.OK)
-                .body("Logged in successfully!...welcome to our dashboard");
-    }
     @PostMapping("/register")
     public ResponseEntity<UserResponse> registerUser(@Valid @RequestBody UserDTO userDTO){
         UserResponse userResponse = userService.registerUser(userDTO);
