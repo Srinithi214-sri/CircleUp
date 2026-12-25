@@ -13,9 +13,12 @@ import org.junit.jupiter.api.Test;
 
 import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.dto.ExpenseShareResponse;
+import com.circleup.expense_service.dto.SettlementResponse;
+import com.circleup.expense_service.group.GroupView;
 import com.circleup.expense_service.security.Caller;
 import com.example.circleup.grpc.ExpenseCreatedRequest;
 import com.example.circleup.grpc.NotificationSenderGrpc;
+import com.example.circleup.grpc.PaymentCompletedRequest;
 import com.example.circleup.grpc.SendNotificationReply;
 
 import io.grpc.ManagedChannel;
@@ -35,6 +38,7 @@ class NotificationClientTest {
     private static final Caller CALLER = new Caller(CREATOR, "token-of-creator");
 
     private volatile ExpenseCreatedRequest received;
+    private volatile PaymentCompletedRequest receivedPayment;
     private volatile String authorization;
     private volatile Status failWith;
 
@@ -53,6 +57,17 @@ class NotificationClientTest {
                     return;
                 }
                 observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(1).build());
+                observer.onCompleted();
+            }
+
+            @Override
+            public void paymentCompleted(PaymentCompletedRequest request, StreamObserver<SendNotificationReply> observer) {
+                receivedPayment = request;
+                if (failWith != null) {
+                    observer.onError(failWith.asRuntimeException());
+                    return;
+                }
+                observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(2).build());
                 observer.onCompleted();
             }
         };
@@ -101,6 +116,56 @@ class NotificationClientTest {
         assertThat(received.getAmountCents()).isEqualTo(9005);
         assertThat(received.getParticipantIdsList()).containsExactly(CREATOR.toString(), OTHER);
         assertThat(authorization).isEqualTo("Bearer token-of-creator");
+    }
+
+    private static SettlementResponse payment() {
+        SettlementResponse settlement = new SettlementResponse();
+        settlement.setSettlementId("9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d");
+        settlement.setGroupId("0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69");
+        settlement.setPaidBy(OTHER);
+        settlement.setPaidTo(CREATOR.toString());
+        settlement.setAmount(new BigDecimal("46.67"));
+        return settlement;
+    }
+
+    private static GroupView groupWithNames() {
+        return new GroupView(UUID.fromString("0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69"), CREATOR, List.of(
+                new GroupView.Member(CREATOR, "OWNER", "Asha"),
+                new GroupView.Member(UUID.fromString(OTHER), "MEMBER", "Ravi")));
+    }
+
+    @Test
+    void sendsThePaymentWithTheNamesTheGroupKnows() {
+        client.paymentCompleted(payment(), groupWithNames(), CALLER);
+
+        assertThat(receivedPayment.getSettlementId()).isEqualTo("9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d");
+        assertThat(receivedPayment.getGroupId()).isEqualTo("0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69");
+        assertThat(receivedPayment.getPaidBy()).isEqualTo(OTHER);
+        assertThat(receivedPayment.getPaidTo()).isEqualTo(CREATOR.toString());
+        assertThat(receivedPayment.getAmountCents()).isEqualTo(4667);
+        assertThat(receivedPayment.getPayerName()).isEqualTo("Ravi");
+        assertThat(receivedPayment.getReceiverName()).isEqualTo("Asha");
+        assertThat(authorization).isEqualTo("Bearer token-of-creator");
+    }
+
+    @Test
+    void sendsEmptyNamesWhenTheGroupHasNone() {
+        GroupView noNames = new GroupView(UUID.fromString("0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69"), CREATOR,
+                List.of(new GroupView.Member(CREATOR, "OWNER")));
+
+        client.paymentCompleted(payment(), noNames, CALLER);
+
+        assertThat(receivedPayment.getPayerName()).isEmpty();
+        assertThat(receivedPayment.getReceiverName()).isEmpty();
+    }
+
+    @Test
+    void paymentFailuresAreSwallowed() {
+        failWith = Status.UNAVAILABLE;
+        assertThatCode(() -> client.paymentCompleted(payment(), groupWithNames(), CALLER)).doesNotThrowAnyException();
+
+        server.shutdownNow();
+        assertThatCode(() -> client.paymentCompleted(payment(), groupWithNames(), CALLER)).doesNotThrowAnyException();
     }
 
     @Test

@@ -28,6 +28,7 @@ import com.example.circleup.dto.NotificationResponse;
 import com.example.circleup.grpc.ExpenseCreatedRequest;
 import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
+import com.example.circleup.grpc.PaymentCompletedRequest;
 import com.example.circleup.grpc.SendNotificationRequest;
 import com.jayway.jsonpath.JsonPath;
 
@@ -209,6 +210,80 @@ class NotificationTest extends IntegrationTest {
 				.isInstanceOfSatisfying(StatusRuntimeException.class,
 						e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
 		expectCount(meera, 0);
+	}
+
+	@Test
+	void paymentCompletedTellsThePayerAndTheReceiverInTheirOwnWords() throws Exception {
+		String settlementId = UUID.randomUUID().toString();
+
+		//Asha marks Ravi's payment to Meera as paid
+		int count = stub(token(asha)).paymentCompleted(payment(settlementId, ravi, meera).build()).getNotifiedCount();
+
+		assertThat(count).isEqualTo(2);
+		mockMvc.perform(as(meera, get("/notifications")))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].message").value("Ravi paid you 500.00"))
+				.andExpect(jsonPath("$[0].type").value("PAYMENT"))
+				.andExpect(jsonPath("$[0].groupId").value(groupId))
+				.andExpect(jsonPath("$[0].senderId").value(asha.toString()))
+				.andExpect(jsonPath("$[0].referenceId").value(settlementId));
+		mockMvc.perform(as(ravi, get("/notifications")))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].message").value("Your payment of 500.00 to Meera was marked as paid"));
+		expectCount(asha, 0);
+	}
+
+	@Test
+	void paymentCompletedSkipsWhoeverMarkedItAndNonMembers() throws Exception {
+		//The receiver confirms the money arrived: only the payer hears about it
+		assertThat(stub(token(meera)).paymentCompleted(payment(UUID.randomUUID().toString(), ravi, meera).build())
+				.getNotifiedCount()).isEqualTo(1);
+		expectCount(meera, 0);
+
+		//Someone who has left the group is not notified
+		assertThat(stub(token(asha)).paymentCompleted(payment(UUID.randomUUID().toString(), outsider, meera).build())
+				.getNotifiedCount()).isEqualTo(1);
+		expectCount(outsider, 0);
+	}
+
+	@Test
+	void paymentCompletedWorksWithoutNames() throws Exception {
+		stub(token(asha)).paymentCompleted(payment(UUID.randomUUID().toString(), ravi, meera)
+				.clearPayerName().setReceiverName("   ").build());
+
+		mockMvc.perform(as(meera, get("/notifications")))
+				.andExpect(jsonPath("$[0].message").value("A member paid you 500.00"));
+		mockMvc.perform(as(ravi, get("/notifications")))
+				.andExpect(jsonPath("$[0].message").value("Your payment of 500.00 to a member was marked as paid"));
+	}
+
+	@Test
+	void paymentCompletedRejectsInvalidRequests() throws Exception {
+		String settlementId = UUID.randomUUID().toString();
+		Status.Code invalid = Status.Code.INVALID_ARGUMENT;
+		expectPaymentStatus(invalid, token(asha), payment("abc", ravi, meera));
+		expectPaymentStatus(invalid, token(asha), payment(settlementId, ravi, meera).setPaidTo("abc"));
+		expectPaymentStatus(invalid, token(asha), payment(settlementId, ravi, ravi));
+		expectPaymentStatus(invalid, token(asha), payment(settlementId, ravi, meera).setAmountCents(0));
+		expectPaymentStatus(Status.Code.PERMISSION_DENIED, token(outsider), payment(settlementId, ravi, meera));
+		expectCount(ravi, 0);
+		expectCount(meera, 0);
+	}
+
+	private PaymentCompletedRequest.Builder payment(String settlementId, UUID paidBy, UUID paidTo) {
+		return PaymentCompletedRequest.newBuilder().setSettlementId(settlementId).setGroupId(groupId)
+				.setPaidBy(paidBy.toString()).setPaidTo(paidTo.toString()).setAmountCents(50000)
+				.setPayerName(nameOf(paidBy)).setReceiverName(nameOf(paidTo));
+	}
+
+	private String nameOf(UUID user) {
+		return user.equals(ravi) ? "Ravi" : user.equals(meera) ? "Meera" : user.equals(asha) ? "Asha" : "Someone";
+	}
+
+	private void expectPaymentStatus(Status.Code expected, String token, PaymentCompletedRequest.Builder request) {
+		assertThatThrownBy(() -> stub(token).paymentCompleted(request.build()))
+				.isInstanceOfSatisfying(StatusRuntimeException.class,
+						e -> assertThat(e.getStatus().getCode()).isEqualTo(expected));
 	}
 
 	private ExpenseCreatedRequest.Builder expenseCreated(UUID creator, String expenseId) {

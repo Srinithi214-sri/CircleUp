@@ -50,9 +50,17 @@ export async function getGroupSettlements(token, groupId, { page = 0, size = 20 
   return parse(await request(`/api/settlements/group/${id(groupId)}?page=${page}&size=${size}`, { token }));
 }
 
-/** POST /api/settlements: records a payment as PENDING. It only counts once marked as paid. */
-export async function recordPayment(token, body) {
-  return parse(await request('/api/settlements', { method: 'POST', body, token }));
+/**
+ * POST /api/settlements: records a payment as PENDING. It only counts once marked as paid.
+ * Sending the same idempotencyKey again returns the payment already recorded instead of a second one.
+ */
+export async function recordPayment(token, body, { idempotencyKey } = {}) {
+  return parse(await request('/api/settlements', {
+    method: 'POST',
+    body,
+    token,
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+  }));
 }
 
 /** PATCH /api/settlements/{id}/status?status=COMPLETED: marks a payment as paid. */

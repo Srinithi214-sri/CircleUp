@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -12,9 +14,16 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
@@ -27,6 +36,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -58,6 +68,8 @@ import com.circleup.expense_service.security.Caller;
 import com.circleup.expense_service.security.TestJwt;
 import com.circleup.expense_service.service.ExpenseAccessService;
 import com.circleup.expense_service.service.ExpenseService;
+import com.circleup.expense_service.service.NotificationClient;
+import com.circleup.expense_service.service.RecordedSettlement;
 import com.circleup.expense_service.service.SettlementAccessService;
 
 /**
@@ -85,6 +97,10 @@ class PersistenceIntegrationTest {
 
     @MockitoBean
     private GroupClient groupClient;
+
+    // No notification-service in these tests; this also lets them count the notifications sent
+    @MockitoBean
+    private NotificationClient notificationClient;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -208,12 +224,28 @@ class PersistenceIntegrationTest {
     class Migration {
 
         @Test
-        void v1V2AndV3AreApplied() {
+        void v1ToV4AreApplied() {
             List<String> versions = jdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
                     String.class);
 
-            assertThat(versions).containsExactly("1", "2", "3");
+            assertThat(versions).containsExactly("1", "2", "3", "4");
+        }
+
+        @Test
+        void idempotencyKeyIsANullableColumnThatIsUniquePerGroup() {
+            Map<String, Object> column = jdbc.queryForMap("""
+                    SELECT data_type, is_nullable, character_maximum_length FROM information_schema.columns
+                    WHERE table_name = 'settlements' AND column_name = 'idempotency_key'
+                    """);
+            assertThat(column).containsEntry("data_type", "character varying")
+                    .containsEntry("is_nullable", "YES").containsEntry("character_maximum_length", 100);
+
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM information_schema.table_constraints
+                    WHERE table_name = 'settlements' AND constraint_type = 'UNIQUE'
+                      AND constraint_name = 'uk_settlements_group_idempotency_key'
+                    """, Integer.class)).isEqualTo(1);
         }
 
         @Test
@@ -279,10 +311,99 @@ class PersistenceIntegrationTest {
             assertThat(row.get("category")).isNull();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM " + schema + ".expense_shares", Integer.class))
                     .isEqualTo(2);
-            assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".settlements ORDER BY settlement_id"))
-                    .isEqualTo(settlementsBefore);
+            // V4 only adds the empty idempotency_key column to settlements
+            List<Map<String, Object>> settlementsAfter =
+                    jdbc.queryForList("SELECT * FROM " + schema + ".settlements ORDER BY settlement_id");
+            assertThat(settlementsAfter).hasSize(1);
+            assertThat(settlementsAfter.get(0)).containsAllEntriesOf(settlementsBefore.get(0));
+            assertThat(settlementsAfter.get(0).get("idempotency_key")).isNull();
 
             jdbc.execute("DROP SCHEMA " + schema + " CASCADE");
+        }
+    }
+
+    // ---------- payments retried with an Idempotency-Key ----------
+
+    @Nested
+    class IdempotentPayments {
+
+        private SettlementRequest payment() {
+            SettlementRequest payment = new SettlementRequest();
+            payment.setGroupId(GROUP_A.toString());
+            payment.setPaidBy(MEMBER.toString());
+            payment.setPaidTo(OWNER.toString());
+            payment.setAmount(new BigDecimal("46.67"));
+            return payment;
+        }
+
+        private Settlement settlementWithKey(String key) {
+            Settlement settlement = new Settlement();
+            settlement.setSettlementId(UUID.randomUUID().toString());
+            settlement.setGroupId(GROUP_A.toString());
+            settlement.setPaidBy(MEMBER.toString());
+            settlement.setPaidTo(OWNER.toString());
+            settlement.setAmount(new BigDecimal("5.00"));
+            settlement.setStatus(SettlementStatus.PENDING);
+            settlement.setCreatedAt(LocalDateTime.now());
+            settlement.setIdempotencyKey(key);
+            return settlement;
+        }
+
+        @Test
+        void aRetriedPaymentIsStoredOnce() {
+            groupServiceKnows(GROUP_A);
+
+            RecordedSettlement first = settlementAccessService.recordSettlement(payment(), "retry-key", caller(MEMBER));
+            RecordedSettlement retry = settlementAccessService.recordSettlement(payment(), "retry-key", caller(MEMBER));
+
+            assertThat(first.replayed()).isFalse();
+            assertThat(retry.replayed()).isTrue();
+            assertThat(retry.settlement().getSettlementId()).isEqualTo(first.settlement().getSettlementId());
+            assertThat(settlementRepository.count()).isEqualTo(1);
+        }
+
+        @Test
+        void copiesArrivingAtTheSameMomentAreStoredOnce() throws Exception {
+            groupServiceKnows(GROUP_A);
+            int copies = 8;
+            CountDownLatch start = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(copies);
+            try {
+                List<Future<RecordedSettlement>> answers = new ArrayList<>();
+                for (int i = 0; i < copies; i++) {
+                    answers.add(pool.submit(() -> {
+                        start.await();
+                        return settlementAccessService.recordSettlement(payment(), "same-moment", caller(MEMBER));
+                    }));
+                }
+                start.countDown();
+
+                Set<String> ids = new HashSet<>();
+                for (Future<RecordedSettlement> answer : answers) {
+                    ids.add(answer.get(30, TimeUnit.SECONDS).settlement().getSettlementId());
+                }
+                // Every copy got the same payment back, and only one row exists
+                assertThat(ids).hasSize(1);
+                assertThat(settlementRepository.count()).isEqualTo(1);
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        @Test
+        void theDatabaseRefusesASecondPaymentWithTheSameKeyInAGroup() {
+            settlementRepository.saveAndFlush(settlementWithKey("db-key"));
+
+            assertThatThrownBy(() -> settlementRepository.saveAndFlush(settlementWithKey("db-key")))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        }
+
+        @Test
+        void paymentsWithoutAKeyAreNotLimited() {
+            settlementRepository.saveAndFlush(settlementWithKey(null));
+            settlementRepository.saveAndFlush(settlementWithKey(null));
+
+            assertThat(settlementRepository.count()).isEqualTo(2);
         }
     }
 
@@ -586,6 +707,38 @@ class PersistenceIntegrationTest {
         assertThat(settlementAccessService.updateSettlementStatus(
                 pending.getSettlementId(), SettlementStatus.COMPLETED, caller(OWNER)).getStatus())
                 .isEqualTo(SettlementStatus.COMPLETED);
+    }
+
+    // The row lock in SettlementRepository.findByIdForUpdate: only one request sees PENDING
+    @Test
+    void aPaymentMarkedAsPaidByManyRequestsAtOnceIsAnnouncedOnce() throws Exception {
+        groupServiceKnows(GROUP_A);
+        String settlementId = saveSettlement(GROUP_A.toString(), MEMBER.toString(), OWNER.toString())
+                .getSettlementId();
+        int copies = 8;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(copies);
+        try {
+            List<Future<SettlementResponse>> answers = new ArrayList<>();
+            for (int i = 0; i < copies; i++) {
+                answers.add(pool.submit(() -> {
+                    start.await();
+                    return settlementAccessService.updateSettlementStatus(
+                            settlementId, SettlementStatus.COMPLETED, caller(OWNER));
+                }));
+            }
+            start.countDown();
+            for (Future<SettlementResponse> answer : answers) {
+                assertThat(answer.get(30, TimeUnit.SECONDS).getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        verify(notificationClient, times(1)).paymentCompleted(any(), any(), any());
+        // Marking it again later notifies nobody either
+        settlementAccessService.updateSettlementStatus(settlementId, SettlementStatus.COMPLETED, caller(MEMBER));
+        verify(notificationClient, times(1)).paymentCompleted(any(), any(), any());
     }
 
     // ---------- group-service is never called inside a transaction ----------

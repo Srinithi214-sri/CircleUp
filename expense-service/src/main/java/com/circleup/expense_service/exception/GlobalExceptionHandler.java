@@ -45,6 +45,13 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    // A payment retried with the same Idempotency-Key but a different payer, receiver or amount
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    public ResponseEntity<Map<String, Object>> handleIdempotencyKeyReused(IdempotencyKeyReusedException ex) {
+
+        return error(HttpStatus.valueOf(422), ex.getMessage());
+    }
+
     // Same body shape as the existing 404 handlers below
     private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
         Map<String, Object> error = new HashMap<>();

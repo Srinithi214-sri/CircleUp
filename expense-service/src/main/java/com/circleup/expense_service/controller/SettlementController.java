@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,6 +17,7 @@ import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.security.AuthenticatedUser;
+import com.circleup.expense_service.service.RecordedSettlement;
 import com.circleup.expense_service.service.SettlementAccessService;
 
 import jakarta.validation.Valid;
@@ -26,21 +28,36 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/settlements")
 public class SettlementController {
 
+    static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+    static final String IDEMPOTENT_REPLAYED = "Idempotent-Replayed";
+
     private final SettlementAccessService settlementAccessService;
 
     public SettlementController(SettlementAccessService settlementAccessService) {
         this.settlementAccessService = settlementAccessService;
     }
 
-    // Record a payment
+    // Record a payment. With an Idempotency-Key header (any random text, e.g. a UUID), sending the
+    // same request again returns the payment the first one recorded instead of recording it twice:
+    // still 201, plus "Idempotent-Replayed: true". Without the header, every request records a payment.
     @PostMapping
     public ResponseEntity<SettlementResponse> createSettlement(
-            @Valid @RequestBody SettlementRequest request) {
+            @Valid @RequestBody SettlementRequest request,
+            @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey) {
 
-        SettlementResponse response =
-                settlementAccessService.createSettlement(request, AuthenticatedUser.current());
+        if (idempotencyKey == null) {
+            SettlementResponse response =
+                    settlementAccessService.createSettlement(request, AuthenticatedUser.current());
+            return new ResponseEntity<>(response, HttpStatus.CREATED);
+        }
 
-        return new ResponseEntity<>(response, HttpStatus.CREATED);
+        RecordedSettlement recorded =
+                settlementAccessService.recordSettlement(request, idempotencyKey, AuthenticatedUser.current());
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
+        if (recorded.replayed()) {
+            response.header(IDEMPOTENT_REPLAYED, "true");
+        }
+        return response.body(recorded.settlement());
     }
 
     // Get settlement by ID

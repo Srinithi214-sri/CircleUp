@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Link, useOutletContext } from 'react-router';
 import { getDebts, markPaymentAsPaid, recordPayment } from '../api.js';
+import { forgetPaymentKey, paymentKeyFor } from '../paymentKeys.js';
 import { describeError, GROUP_GONE } from '../errors.js';
 import { useAuthRedirect, useLoad } from '../hooks.js';
 import { formatMoney } from '../format.js';
@@ -12,7 +13,8 @@ const keyOf = (debt) => `${debt.debtorId}-${debt.creditorId}`;
 
 // The simplified debts: the fewest payments that settle the whole group. Marking one as paid
 // records the payment (POST /api/settlements) and then completes it (PATCH …/status), because
-// only completed payments change the balances.
+// only completed payments change the balances. The POST carries an Idempotency-Key (paymentKeys.js),
+// so trying again after a failure never records the same payment twice.
 export default function SettleUpPage() {
   const { session, groupId, base, nameFor, myId } = useOutletContext();
   const onAuthError = useAuthRedirect();
@@ -31,13 +33,14 @@ export default function SettleUpPage() {
     setActionError('');
     let recorded = null;
     try {
-      recorded = await recordPayment(session.token, {
-        groupId,
-        paidBy: debt.debtorId,
-        paidTo: debt.creditorId,
-        amount: Number(debt.amount),
-      });
+      recorded = await recordPayment(
+        session.token,
+        { groupId, paidBy: debt.debtorId, paidTo: debt.creditorId, amount: Number(debt.amount) },
+        // The same key on every try of this payment, so a retry never records it twice
+        { idempotencyKey: paymentKeyFor(groupId, debt) },
+      );
       await markPaymentAsPaid(session.token, recorded.settlementId);
+      forgetPaymentKey(groupId, debt);
       setNotice(`Marked as paid: ${nameFor(debt.debtorId)} paid ${nameFor(debt.creditorId)} ${formatMoney(debt.amount)}.`);
       setConfirmKey(null);
       reload();
@@ -45,7 +48,7 @@ export default function SettleUpPage() {
       if (onAuthError(err)) return;
       setActionError(
         recorded
-          ? "The payment was recorded, but it couldn't be marked as paid. Mark it as paid on the Payments tab."
+          ? "The payment was recorded, but it couldn't be marked as paid. Try again: it won't be recorded twice."
           : describeError(err, {
               400: "This payment couldn't be recorded. Reload the page to get the latest debts, then try again.",
               403: "You can't record payments in this group.",
