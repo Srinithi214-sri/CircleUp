@@ -25,6 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
 //
 //How: it hands the broker the same UNSUBSCRIBE the browser would have sent, then tells the browser
 //on /user/queue/updates with a GROUP_ACCESS_ENDED message, so the page can react.
+//The message is sent to every connection the user has on this copy, subscribed to the group or not:
+//the circles screen only listens on /user/queue/updates, and still has to take the group off its list.
 @Component
 public class SubscriptionRevoker {
 
@@ -50,20 +52,16 @@ public class SubscriptionRevoker {
         }
 
         String topic = RealtimeDelivery.GROUP_TOPIC + groupId;
-        boolean ended = false;
         for (SimpSession session : user.getSessions()) {
             for (SimpSubscription subscription : session.getSubscriptions()) {
                 if (topic.equals(subscription.getDestination())) {
                     unsubscribe(session.getId(), subscription.getId());
-                    ended = true;
                 }
             }
         }
 
-        if (ended) {
-            delivery.sendToUser(userId, new RealtimeMessage("GROUP_ACCESS_ENDED",
-                    jsonMapper.createObjectNode().put("groupId", groupId.toString())));
-        }
+        delivery.sendToUser(userId, new RealtimeMessage("GROUP_ACCESS_ENDED",
+                jsonMapper.createObjectNode().put("groupId", groupId.toString())));
     }
 
     private void unsubscribe(String sessionId, String subscriptionId) {

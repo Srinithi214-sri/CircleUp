@@ -127,6 +127,42 @@ class UserControllerTest {
     }
 
     @Test
+    void registrationNeedsAPasswordOf8To72Characters() throws Exception {
+        // 7 characters: too short, and the error names the password field
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON).content(registration("a@example.com", "1234567")))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors.password").value("must be 8 to 72 characters"));
+
+        // 73 characters: longer than BCrypt can hash
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON).content(registration("b@example.com", "x".repeat(73))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.password").exists());
+
+        // Exactly 8 and exactly 72 are both fine
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON).content(registration("c@example.com", "12345678")))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON).content(registration("d@example.com", "x".repeat(72))))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void loginDoesNotCheckPasswordLength() throws Exception {
+        // Accounts made before the 8-character rule must still be able to log in, so a short password
+        // gets the normal "wrong password" answer, not a validation error
+        mockMvc.perform(post("/users/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"member@example.com\", \"password\": \"short\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Invalid email or password"));
+    }
+
+    private static String registration(String email, String password) {
+        return """
+                {"fullName": "Test Member", "email": "%s", "password": "%s",
+                 "dateOfBirth": "1990-01-01", "region": "North"}""".formatted(email, password);
+    }
+
+    @Test
     void registersUserSuccessfully() {
         var response = userController.registerUser(validUser("member@example.com", "5551002000"));
 

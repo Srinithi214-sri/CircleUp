@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Outlet, useNavigate, useParams } from 'react-router';
 import { clearToken, readSession } from '../../auth.js';
+import NotificationsPanel from '../notifications/NotificationsPanel.jsx';
+import { useNotifications } from '../notifications/useNotifications.js';
 import { getMyCircles } from './api.js';
 import { CreateCircleDialog, JoinCircleDialog } from './components/CircleDialogs.jsx';
 import Sidebar from './components/Sidebar.jsx';
@@ -20,8 +22,20 @@ export default function GroupsLayout() {
   const [joinOpen, setJoinOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
 
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+
   const loadCircles = useCallback(() => getMyCircles(session.token), [session.token]);
   const circles = useLoad(loadCircles);
+  const reloadCircles = circles.reload;
+
+  // The bell, kept live over the WebSocket. When someone removes you from a circle, the list updates
+  // and, if that circle is open, you're taken out of it.
+  const notifications = useNotifications(session.token, {
+    onAccessEnded: (endedGroupId) => {
+      reloadCircles();
+      if (lower(endedGroupId) === lower(groupId)) navigate('/dashboard', { replace: true });
+    },
+  });
 
   const logOut = useCallback(() => {
     clearToken();
@@ -67,8 +81,20 @@ export default function GroupsLayout() {
         onJoin={() => setJoinOpen(true)}
         onInvite={() => setInviteOpen(true)}
         onLogOut={logOut}
+        unread={notifications.unread}
+        onNotifications={() => {
+          setNotificationsOpen(true);
+          notifications.reload(); // anything a lost push missed
+        }}
       />
       <Outlet context={context} />
+
+      <NotificationsPanel
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        notifications={notifications}
+        circles={circles.data}
+      />
 
       <CreateCircleDialog open={createOpen} onClose={() => setCreateOpen(false)} token={session.token} onCreated={opened} />
       <JoinCircleDialog open={joinOpen} onClose={() => setJoinOpen(false)} token={session.token} onJoined={opened} />

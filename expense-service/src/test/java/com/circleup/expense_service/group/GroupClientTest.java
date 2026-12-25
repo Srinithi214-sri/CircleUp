@@ -93,11 +93,14 @@ class GroupClientTest {
             assertThat(group.groupId()).isEqualTo(GROUP_ID);
             assertThat(group.groupOwnerId()).isEqualTo(OWNER_ID);
             assertThat(group.members())
-                    .extracting(GroupView.Member::userId, GroupView.Member::role)
+                    .extracting(GroupView.Member::userId, GroupView.Member::role, GroupView.Member::name)
                     .containsExactly(
-                            org.assertj.core.groups.Tuple.tuple(OWNER_ID, "OWNER"),
-                            org.assertj.core.groups.Tuple.tuple(ADMIN_ID, "ADMIN"),
-                            org.assertj.core.groups.Tuple.tuple(MEMBER_ID, "MEMBER"));
+                            org.assertj.core.groups.Tuple.tuple(OWNER_ID, "OWNER", "Olivia"),
+                            org.assertj.core.groups.Tuple.tuple(ADMIN_ID, "ADMIN", "Adam"),
+                            org.assertj.core.groups.Tuple.tuple(MEMBER_ID, "MEMBER", "Mina"));
+            // Names are only for notification text; ids are matched whatever their case
+            assertThat(group.nameOf(MEMBER_ID.toString().toUpperCase())).isEqualTo("Mina");
+            assertThat(group.nameOf(java.util.UUID.randomUUID().toString())).isEmpty();
         }
 
         @Test

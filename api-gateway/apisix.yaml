@@ -11,8 +11,9 @@ global_rules:
       cors:
         allow_origins: "http://localhost:3000,http://localhost:5173"
         allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
-        allow_headers: "Authorization,Content-Type,X-Request-Id"
-        expose_headers: "X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset"
+        # Idempotency-Key: sent when recording a payment, so a retry is never recorded twice (expense-service)
+        allow_headers: "Authorization,Content-Type,X-Request-Id,Idempotency-Key"
+        expose_headers: "X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Idempotent-Replayed"
         max_age: 600
         allow_credential: false
 
@@ -86,6 +87,27 @@ routes:
       - /notifications
       - /notifications/*
     plugin_config_id: logged-in
+    upstream:
+      service_name: NOTIFICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # Live updates (new notifications, call signals) over a WebSocket. There is no openid-connect here on
+  # purpose: a browser can't add an Authorization header to a WebSocket, so notification-service checks
+  # the token in the STOMP CONNECT frame instead, and closes the connection if it's missing or expired.
+  # Heartbeats every 10 s keep the connection open past APISIX's 60 s idle timeout.
+  - id: notification-websocket
+    uri: /ws
+    enable_websocket: true
+    plugins:
+      # Opening a connection, not each message: 30 per minute per IP address is plenty for reconnects
+      limit-count:
+        count: 30
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        rejected_msg: "Too many connection attempts, try again later"
     upstream:
       service_name: NOTIFICATION-SERVICE
       discovery_type: eureka

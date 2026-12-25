@@ -21,15 +21,19 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -56,11 +60,14 @@ class SettlementAccessServiceTest {
     @Mock
     private GroupClient groupClient;
 
+    @Mock
+    private NotificationClient notificationClient;
+
     private SettlementAccessService accessService;
 
     @BeforeEach
     void setUp() {
-        accessService = new SettlementAccessService(settlementService, new GroupAccess(groupClient));
+        accessService = new SettlementAccessService(settlementService, new GroupAccess(groupClient), notificationClient);
     }
 
     // ---------- helpers ----------
@@ -80,6 +87,79 @@ class SettlementAccessServiceTest {
 
     private void groupServiceSaysNotFound(Caller caller) {
         when(groupClient.getGroup(GROUP, caller.token())).thenThrow(new GroupNotAccessibleException());
+    }
+
+    // ---------- record with an Idempotency-Key ----------
+
+    @Nested
+    class RecordWithIdempotencyKey {
+
+        @Test
+        void membershipIsCheckedBeforeTheKeyIsLookedUp() {
+            Caller caller = caller(MEMBER);
+            groupServiceAnswers(caller);
+            SettlementRequest request = request(MEMBER, OTHER_MEMBER);
+            RecordedSettlement recorded = new RecordedSettlement(new SettlementResponse(), false);
+            when(settlementService.recordSettlement(request, "key-1")).thenReturn(recorded);
+
+            assertThat(accessService.recordSettlement(request, "key-1", caller)).isSameAs(recorded);
+
+            InOrder order = inOrder(groupClient, settlementService);
+            order.verify(groupClient).getGroup(GROUP, caller.token());
+            order.verify(settlementService).recordSettlement(request, "key-1");
+        }
+
+        @Test
+        void anOutsiderCannotGetAPaymentBackByItsKey() {
+            Caller caller = caller(OUTSIDER);
+            groupServiceSaysNotFound(caller);
+
+            assertThatThrownBy(() -> accessService.recordSettlement(request(MEMBER, OTHER_MEMBER), "key-1", caller))
+                    .isInstanceOf(GroupNotAccessibleException.class);
+            verifyNoInteractions(settlementService);
+        }
+
+        @Test
+        void aCopyThatArrivedAtTheSameMomentGetsThePaymentTheOtherCopySaved() {
+            // Both copies found no earlier payment; the database refused the second insert
+            Caller caller = caller(MEMBER);
+            groupServiceAnswers(caller);
+            SettlementRequest request = request(MEMBER, OTHER_MEMBER);
+            RecordedSettlement earlier = new RecordedSettlement(new SettlementResponse(), true);
+            when(settlementService.recordSettlement(request, "key-1"))
+                    .thenThrow(new DataIntegrityViolationException("uk_settlements_group_idempotency_key"));
+            when(settlementService.findRecorded(request, "key-1")).thenReturn(Optional.of(earlier));
+
+            assertThat(accessService.recordSettlement(request, "key-1", caller)).isSameAs(earlier);
+        }
+
+        @Test
+        void aClashThatIsNotAboutTheKeyIsNotHidden() {
+            Caller caller = caller(MEMBER);
+            groupServiceAnswers(caller);
+            SettlementRequest request = request(MEMBER, OTHER_MEMBER);
+            DataIntegrityViolationException clash = new DataIntegrityViolationException("something else");
+            when(settlementService.recordSettlement(request, "key-1")).thenThrow(clash);
+            when(settlementService.findRecorded(request, "key-1")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> accessService.recordSettlement(request, "key-1", caller)).isSameAs(clash);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"", "has spaces", "semi;colon", "ü"})
+        void aKeyWithOtherCharactersIsRefusedBeforeAnythingElse(String key) {
+            assertThatThrownBy(() -> accessService.recordSettlement(request(MEMBER, OTHER_MEMBER), key, caller(MEMBER)))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Idempotency-Key");
+            verifyNoInteractions(groupClient, settlementService);
+        }
+
+        @Test
+        void aKeyLongerThan100CharactersIsRefused() {
+            assertThatThrownBy(() -> accessService.recordSettlement(
+                    request(MEMBER, OTHER_MEMBER), "k".repeat(101), caller(MEMBER)))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     // ---------- create ----------
@@ -323,15 +403,17 @@ class SettlementAccessServiceTest {
             stored(MEMBER, OWNER, SettlementStatus.PENDING);
             groupServiceAnswers(caller);
             SettlementResponse updated = completed();
-            when(settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
-                    .thenReturn(updated);
+            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
+                    .thenReturn(new StatusChange(updated, true));
 
             assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
                     .isSameAs(updated);
 
-            InOrder order = inOrder(groupClient, settlementService);
+            InOrder order = inOrder(groupClient, settlementService, notificationClient);
             order.verify(groupClient).getGroup(GROUP, caller.token());
-            order.verify(settlementService).updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
+            order.verify(settlementService).changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
+            // The payer and the receiver hear about it only after the change is saved
+            order.verify(notificationClient).paymentCompleted(updated, group(), caller);
         }
 
         // no payer-only or owner-only rule: a member who is neither payer, receiver nor owner may do it
@@ -341,8 +423,8 @@ class SettlementAccessServiceTest {
             stored(MEMBER, OWNER, SettlementStatus.PENDING);
             groupServiceAnswers(caller);
             SettlementResponse updated = completed();
-            when(settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
-                    .thenReturn(updated);
+            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
+                    .thenReturn(new StatusChange(updated, true));
 
             assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
                     .isSameAs(updated);
@@ -354,11 +436,13 @@ class SettlementAccessServiceTest {
             stored(MEMBER, OWNER, SettlementStatus.COMPLETED);
             groupServiceAnswers(caller);
             SettlementResponse updated = completed();
-            when(settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
-                    .thenReturn(updated);
+            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
+                    .thenReturn(new StatusChange(updated, false));
 
             assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller)
                     .getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+            // Marking it as paid again notifies nobody a second time
+            verifyNoInteractions(notificationClient);
         }
 
         @Test
@@ -366,13 +450,14 @@ class SettlementAccessServiceTest {
             Caller caller = caller(MEMBER);
             stored(MEMBER, OWNER, SettlementStatus.CANCELLED);
             groupServiceAnswers(caller);
-            when(settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
+            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
                     .thenThrow(new IllegalArgumentException("A cancelled settlement cannot be marked as COMPLETED"));
 
             assertThatThrownBy(() ->
                     accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessage("A cancelled settlement cannot be marked as COMPLETED");
+            verifyNoInteractions(notificationClient);
         }
 
         @Test
@@ -380,7 +465,7 @@ class SettlementAccessServiceTest {
             Caller caller = caller(MEMBER);
             stored(MEMBER, OWNER, SettlementStatus.PENDING);
             groupServiceAnswers(caller);
-            when(settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.CANCELLED))
+            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.CANCELLED))
                     .thenThrow(new IllegalArgumentException("A settlement can only be marked as COMPLETED"));
 
             assertThatThrownBy(() ->
@@ -399,7 +484,8 @@ class SettlementAccessServiceTest {
                     accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
                     .isInstanceOf(SettlementNotFoundException.class)
                     .hasMessage("Settlement not found");
-            verify(settlementService, never()).updateSettlementStatus(any(), any());
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
         }
 
         @Test
@@ -411,7 +497,8 @@ class SettlementAccessServiceTest {
             assertThatThrownBy(() ->
                     accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
                     .isInstanceOf(SettlementNotFoundException.class);
-            verify(settlementService, never()).updateSettlementStatus(any(), any());
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
         }
 
         @Test
@@ -422,7 +509,8 @@ class SettlementAccessServiceTest {
                     accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller(MEMBER)))
                     .isInstanceOf(SettlementNotFoundException.class);
             verifyNoInteractions(groupClient);
-            verify(settlementService, never()).updateSettlementStatus(any(), any());
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
         }
 
         @Test
@@ -434,7 +522,8 @@ class SettlementAccessServiceTest {
                     accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller(MEMBER)))
                     .isInstanceOf(SettlementNotFoundException.class);
             verifyNoInteractions(groupClient);
-            verify(settlementService, never()).updateSettlementStatus(any(), any());
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
         }
 
         @Test
@@ -446,7 +535,8 @@ class SettlementAccessServiceTest {
             assertThatThrownBy(() ->
                     accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
                     .isInstanceOf(GroupServiceUnavailableException.class);
-            verify(settlementService, never()).updateSettlementStatus(any(), any());
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
         }
     }
 }

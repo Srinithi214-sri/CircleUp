@@ -29,6 +29,14 @@ The code keeps the two jobs apart: the notification side is in `controller`, `se
 
 Both need `Authorization: Bearer <token>`. Other services create notifications over gRPC; see [notification.proto](src/main/proto/notification.proto).
 
+| gRPC call | Who sends it | Who is notified | `type` | Message |
+|---|---|---|---|---|
+| `SendNotification` | any service; event-service after an event is created or cancelled | every other member of the group | the one sent (`EVENT` from event-service) | the one sent, e.g. `New event: Board game night (28 Dec, 18:00)` |
+| `ExpenseCreated` | expense-service, after an expense is saved | its participants, except the creator | `EXPENSE` | `New expense: Dinner (90.00)` |
+| `PaymentCompleted` | expense-service, the first time a payment is marked as paid | the payer and the receiver, except whoever marked it | `PAYMENT` | to the receiver `Ravi paid you 500.00`; to the payer `Your payment of 500.00 to Meera was marked as paid` |
+
+Only group members are notified. For `PAYMENT`, `referenceId` is the settlement's id.
+
 **Every new notification is also pushed live** to the recipient's `/user/queue/updates`, in the same shape as `GET /notifications` returns, so the frontend can add it to the list straight away:
 
 ```json
@@ -109,7 +117,7 @@ When a subscription is refused, the connection **stays open**. You get a message
 | 403 | You can't subscribe to X. Use /topic/groups/{groupId} or a /user/queue/ destination. |
 | 503 | Your group membership can't be checked right now. Try again in a moment. |
 
-**Removed from a group:** when group-service says a member was removed, the user's subscription to that group is ended and this arrives on `/user/queue/updates`:
+**Removed from a group:** when group-service says a member left or was removed, the user's subscription to that group is ended, and this arrives on `/user/queue/updates` on every connection they have open, subscribed to the group or not:
 
 ```json
 { "type": "GROUP_ACCESS_ENDED", "payload": { "groupId": "2b0c..." } }
@@ -198,7 +206,7 @@ Things to know:
 | `type` | Fields | What happens |
 |---|---|---|
 | `GROUP_DELETED` | `groupId` | The group's notifications are deleted. The remembered memberships for that group are forgotten, so nobody can subscribe to it again. Nothing more is sent to its topic. |
-| `MEMBER_REMOVED` | `groupId`, `userId` | That user's subscription to the group is ended; they get `GROUP_ACCESS_ENDED`. **group-service doesn't publish this yet.** Until it does, a removed member keeps receiving group messages until they reconnect, or for up to 60 seconds after that. |
+| `MEMBER_REMOVED` | `groupId`, `userId` | Published when someone leaves or is removed. That user's subscription to the group is ended, and every connection they have gets `GROUP_ACCESS_ENDED`, whether or not it was subscribed to the group. |
 
 ---
 

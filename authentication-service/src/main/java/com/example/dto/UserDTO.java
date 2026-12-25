@@ -29,7 +29,11 @@ public class UserDTO {
     @Size(max = 20)
     private String phoneNumber;
 
+    // At least 8 characters. At most 72, because BCrypt (the password hash) only reads the first
+    // 72 bytes and Spring Security refuses longer passwords with an error instead of a clear message.
+    // Only new passwords are checked: LoginUserDTO has no minimum, so older short passwords still log in.
     @NotBlank
+    @Size(min = 8, max = 72, message = "must be 8 to 72 characters")
     private String password;
 
     @NotNull
