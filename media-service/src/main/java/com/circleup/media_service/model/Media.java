@@ -47,6 +47,14 @@ public class Media {
     @Column(name = "group_id")
     private UUID groupId;
 
+    // Album the image is in; null if none. The album belongs to groupId (Flyway V4)
+    @Column(name = "album_id")
+    private UUID albumId;
+
+    // Key of the JPEG thumbnail in the SeaweedFS bucket; null if none could be made (Flyway V5)
+    @Column(name = "thumbnail_key", unique = true, length = 1024)
+    private String thumbnailKey;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

@@ -6,9 +6,10 @@ import java.util.UUID;
 import com.circleup.media_service.model.Media;
 
 /**
- * Metadata of an uploaded image. The SeaweedFS object key is internal and never returned.
+ * Metadata of an uploaded image. The SeaweedFS object keys are internal and never returned.
  *
- * @param groupId null for a personal upload
+ * @param groupId      null for a personal upload
+ * @param hasThumbnail whether a thumbnail was stored for this image
  */
 public record MediaResponse(
         UUID id,
@@ -17,6 +18,7 @@ public record MediaResponse(
         long fileSize,
         UUID uploadedBy,
         UUID groupId,
+        boolean hasThumbnail,
         Instant createdAt) {
 
     public static MediaResponse from(Media media) {
@@ -27,6 +29,7 @@ public record MediaResponse(
                 media.getFileSize(),
                 media.getUploadedBy(),
                 media.getGroupId(),
+                media.getThumbnailKey() != null,
                 media.getCreatedAt());
     }
 }
