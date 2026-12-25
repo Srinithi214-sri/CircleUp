@@ -24,10 +24,19 @@ export function formatDate(isoDate) {
   return day(new Date(y, m - 1, d));
 }
 
-/** "2027-01-09T10:00:00" to "Sat 9 Jan, 10:00". */
+/**
+ * A createdAt from expense-service, in milliseconds (0 when there is none). It's sent without a time zone
+ * ("2026-12-23T21:43:06") and the service runs on UTC, so it's read as UTC, not as the user's local time.
+ */
+export function utcTime(isoDateTime) {
+  if (!isoDateTime) return 0;
+  return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(isoDateTime) ? isoDateTime : `${isoDateTime}Z`) || 0;
+}
+
+/** "2027-01-09T10:00:00" (UTC) to "Sat 9 Jan, 15:30" in India: the user's own time zone. */
 export function formatDateTime(isoDateTime) {
   if (!isoDateTime) return '';
-  const date = new Date(isoDateTime);
+  const date = new Date(utcTime(isoDateTime));
   return `${day(date)}, ${timeFormat.format(date)}`;
 }
 

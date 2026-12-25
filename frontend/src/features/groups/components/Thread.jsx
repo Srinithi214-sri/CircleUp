@@ -1,13 +1,7 @@
 import { Link } from 'react-router';
+import { utcTime } from '../../expenses/format.js';
 import { dayKey, dayLabel, firstName, formatMoney, localDate, lower } from '../format.js';
 import Avatar from './Avatar.jsx';
-
-// expense-service sends createdAt without a time zone ("2026-12-23T21:43:06"). Its container runs on UTC,
-// so it's read as UTC; it's only used to order things within a day.
-function utc(localDateTime) {
-  if (!localDateTime) return 0;
-  return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(localDateTime) ? localDateTime : `${localDateTime}Z`) || 0;
-}
 
 /**
  * Everything that happened in the circle, oldest first, in days.
@@ -34,8 +28,8 @@ export function buildThread(circle, expenses, myId) {
     items.push({
       key: `expense-${expense.expenseId}`,
       kind: 'expense',
-      day: expense.expenseDate ? dayKey(localDate(expense.expenseDate)) : dayKey(new Date(utc(expense.createdAt))),
-      time: utc(expense.createdAt),
+      day: expense.expenseDate ? dayKey(localDate(expense.expenseDate)) : dayKey(new Date(utcTime(expense.createdAt))),
+      time: utcTime(expense.createdAt),
       expense,
       mine: lower(expense.paidBy) === myId,
     });
@@ -61,7 +55,7 @@ function splitText(expense) {
 // "Rahul joined" / "You joined", centred between the cards, as in the design
 function SystemLine({ item, nameFor }) {
   const who = nameFor(item.userId);
-  const text = item.kind === 'started' ? `${who} started the circle` : `${who} joined with the invite code`;
+  const text = item.kind === 'started' ? `${who} started the circle` : `${who} joined the circle`;
   return <li className="thread__system">{text}</li>;
 }
 
