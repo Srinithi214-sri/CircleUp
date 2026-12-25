@@ -5,7 +5,7 @@
 You need Docker Desktop running. The first time only, from the repository root (in Git Bash on Windows):
 
 ```bash
-cp .env.example .env        # then open .env and choose a DB_PASSWORD
+cp .env.example .env        # then open .env and choose a DB_PASSWORD; the rest can stay as it is
 mkdir -p secrets
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out secrets/jwt-private.pem
 openssl pkey -in secrets/jwt-private.pem -pubout -out secrets/jwt-public.pem
@@ -23,8 +23,10 @@ docker compose up --build -d
 | Authentication service | http://localhost:8081 |
 | Group service | http://localhost:8082 (Swagger: `/swagger-ui.html`) |
 | Notification service | http://localhost:8086, and live updates at ws://localhost:8086/ws (STOMP; see `notification-service/README.md`) |
+| Expense service | http://localhost:8083 (Swagger: `/swagger-ui.html`) |
+| Event service | http://localhost:8084 |
 | Eureka dashboard | http://localhost:8761 |
-| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db` and `notify_db` |
+| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db`, `expenses_db`, `events_db` and `notify_db` |
 | Valkey (event bus) | `localhost:6379` |
 
 `docker compose down` stops everything and keeps the data. `docker compose down -v` also deletes the databases.
