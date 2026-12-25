@@ -156,6 +156,40 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.detail").value("Invalid email or password"));
     }
 
+    @Test
+    void phoneNumbersAreSavedInOneFormAndBadOnesAreRefused() throws Exception {
+        // Spaces and dashes are dropped, so this is +919876543210
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(registration("a@example.com", "registration-password", "+91 98765-43210")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phoneNumber").value("+919876543210"));
+        // ...so the same number written another way is already taken
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(registration("b@example.com", "registration-password", "+919876543210")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Phone number is already registered"));
+
+        // No country code, letters, too short: refused, and the error names the field
+        for (String bad : new String[] {"98765 43210", "+91 98765 abcde", "+12345", "+0123456789"}) {
+            mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON)
+                            .content(registration("c@example.com", "registration-password", bad)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.phoneNumber").value("must start with + and the country code, like +919876543210"));
+        }
+
+        // Empty still means "no number"
+        mockMvc.perform(post("/users/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(registration("d@example.com", "registration-password", "  ")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phoneNumber").doesNotExist());
+    }
+
+    private static String registration(String email, String password, String phone) {
+        return """
+                {"fullName": "Test Member", "email": "%s", "password": "%s", "phoneNumber": "%s",
+                 "dateOfBirth": "1990-01-01", "region": "North"}""".formatted(email, password, phone);
+    }
+
     private static String registration(String email, String password) {
         return """
                 {"fullName": "Test Member", "email": "%s", "password": "%s",
@@ -164,7 +198,7 @@ class UserControllerTest {
 
     @Test
     void registersUserSuccessfully() {
-        var response = userController.registerUser(validUser("member@example.com", "5551002000"));
+        var response = userController.registerUser(validUser("member@example.com", "+15551002000"));
 
         assertEquals(201, response.getStatusCode().value());
         assertEquals("member@example.com", response.getBody().getEmail());
@@ -173,10 +207,10 @@ class UserControllerTest {
 
     @Test
     void returnsConflictForDuplicatePhoneNumber() {
-        userController.registerUser(validUser("first@example.com", "5551002000"));
+        userController.registerUser(validUser("first@example.com", "+15551002000"));
 
         assertThrows(UserAlreadyExistsException.class,
-                () -> userController.registerUser(validUser("second@example.com", "5551002000")));
+                () -> userController.registerUser(validUser("second@example.com", "+15551002000")));
     }
 
     @Test
