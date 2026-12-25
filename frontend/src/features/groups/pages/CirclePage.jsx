@@ -153,6 +153,7 @@ function CirclePage({ groupId }) {
         code={code.data?.inviteCode}
         canSee={canSeeCode}
         ownerName={owner?.name}
+        inviterName={session.name}
         onRenewed={code.reload}
       />
     </main>

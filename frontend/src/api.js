@@ -2,10 +2,12 @@
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:9080').replace(/\/$/, '');
 
 export class ApiError extends Error {
-  constructor(status, message, fieldErrors = {}) {
+  // data: the whole error body, for screens that need more than the message (an invite's "reason", say)
+  constructor(status, message, fieldErrors = {}, data = null) {
     super(message);
     this.status = status;
     this.fieldErrors = fieldErrors;
+    this.data = data;
   }
 }
 
@@ -54,7 +56,7 @@ function toApiError(status, text) {
      status >= 500 ? 'Something went wrong on our side. Try again in a moment.' :
      `Request failed (${status}).`);
 
-  return new ApiError(status, message, fieldErrors);
+  return new ApiError(status, message, fieldErrors, data && typeof data === 'object' ? data : null);
 }
 
 /** POST /users/login: the response body is the JWT itself, as plain text. */

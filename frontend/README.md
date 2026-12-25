@@ -35,6 +35,7 @@ The dashboard is concept A, "Card thread", from the design canvas. The app says 
 | `/dashboard` | Your circles in the blue sidebar; on a wide screen the first one opens | `GET /groups` |
 | `/groups/:groupId` | The circle: header with the invite code, a thread of what happened, and "Add to this circle" | `GET /groups/{id}`, `GET /groups/{id}/invite` (owner and admins), `GET /api/expenses/group/{id}` |
 | `/join/:code` | Joins straight away, then opens the circle. Logged out? Log in first, then it carries on | `POST /groups/join` |
+| `/invite/:token` | A personal invite link (from an email or a phone message). Same as above; if the email invite was for another address, it offers to log in with another account | `POST /groups/invites/{token}/accept` |
 
 What works, and who can do it (group-service enforces the same rules):
 
@@ -42,7 +43,8 @@ What works, and who can do it (group-service enforces the same rules):
 | --- | --- | --- |
 | Create a circle | `+` in the sidebar | anyone |
 | Join with a code | link icon in the sidebar, or an invite link | anyone |
-| See and copy the invite code or link | header pill, or "Invite" in the sidebar | owner, admins |
+| Invite someone by email or phone, see and cancel open invites | "Invite" in the sidebar | owner, admins |
+| See and copy the invite code or link | header pill, or "Invite" in the sidebar ("Or share the circle's code") | owner, admins |
 | Make a new code (the old one stops working) | "Invite" in the sidebar | owner, admins |
 | Edit name and description | Members, then Circle settings | owner, admins |
 | Make admin / make member, make owner | Members, then `…` next to a person | owner |

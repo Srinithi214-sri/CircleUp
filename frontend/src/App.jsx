@@ -8,6 +8,7 @@ import GroupsLayout from './features/groups/GroupsLayout.jsx';
 import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
 import CircleRoute from './features/groups/pages/CirclePage.jsx';
 import JoinPage from './features/groups/pages/JoinPage.jsx';
+import InvitePage from './features/groups/pages/InvitePage.jsx';
 
 // Logged-in users skip the login/register screens.
 function GuestOnly() {
@@ -40,6 +41,8 @@ export default function App() {
           <Route path="/groups/:groupId" element={<CircleRoute />} />
         </Route>
         <Route path="/join/:code" element={<JoinPage />} />
+        {/* A personal invite link from an email or a phone message */}
+        <Route path="/invite/:token" element={<InvitePage />} />
         <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
       </Route>
       <Route path="*" element={<Navigate to={readSession() ? '/dashboard' : '/login'} replace />} />
