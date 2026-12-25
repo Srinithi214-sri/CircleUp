@@ -24,8 +24,6 @@ import com.circleup.media_service.service.MediaService;
 @RequestMapping("/api/media")
 public class MediaController {
 
-    private static final String BEARER_PREFIX = "Bearer ";
-
     private final MediaService mediaService;
 
     public MediaController(MediaService mediaService) {
@@ -34,19 +32,19 @@ public class MediaController {
 
     /**
      * Uploads an image. Without groupId it is a personal upload; with groupId the caller must be
-     * a member of that group.
+     * a member of that group. With albumId (which needs groupId) the image goes into that album,
+     * which must belong to the group.
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<MediaResponse> upload(
             @RequestPart("file") MultipartFile file,
             @RequestParam(required = false) UUID groupId,
+            @RequestParam(required = false) UUID albumId,
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
 
-        // JwtAuthenticationFilter only authenticates "Bearer <token>" headers, so the prefix is there
-        String bearerToken = authorization.substring(BEARER_PREFIX.length()).trim();
-
-        MediaResponse created = mediaService.upload(file, groupId, user.userId(), bearerToken);
+        MediaResponse created = mediaService.upload(
+                file, groupId, albumId, user.userId(), BearerTokens.from(authorization));
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 }
