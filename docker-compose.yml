@@ -38,6 +38,21 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    container_name: circleup-seaweedfs
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8333:8333"
+    environment:
+      AWS_ACCESS_KEY_ID: ${SEAWEEDFS_ACCESS_KEY:?Set SEAWEEDFS_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:?Set SEAWEEDFS_SECRET_KEY in .env}
+      S3_BUCKET: ${SEAWEEDFS_BUCKET:-circleup-images}
+    volumes:
+      - seaweedfs-data:/data
+    networks:
+      - circleup-network
+
   eureka-server:
     extends:
       file: ServiceRegistry/docker-compose.yaml
@@ -145,7 +160,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      # "started", not "healthy": group-service has no healthcheck
+      
       group-service:
         condition: service_started
     networks:
@@ -181,6 +196,40 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  # Stores images in SeaweedFS (metadata in media_db), checks group membership over gRPC
+  media-service:
+    build: ./media-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/media_db
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      SEAWEEDFS_ENDPOINT: http://seaweedfs:8333
+      SEAWEEDFS_ACCESS_KEY: ${SEAWEEDFS_ACCESS_KEY}
+      SEAWEEDFS_SECRET_KEY: ${SEAWEEDFS_SECRET_KEY}
+      SEAWEEDFS_BUCKET: ${SEAWEEDFS_BUCKET:-circleup-images}
+    secrets:
+      - jwt_public_key
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # "started", not "healthy": these two have no healthcheck
+      seaweedfs:
+        condition: service_started
+      group-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
   apisix:
     extends:
       file: api-gateway/docker-compose.yaml
@@ -197,6 +246,8 @@ secrets:
 volumes:
   postgres-data:
   valkey-data:
+  seaweedfs-data:
+  
 
 networks:
   circleup-network:

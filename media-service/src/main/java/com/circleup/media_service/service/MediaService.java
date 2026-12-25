@@ -15,16 +15,21 @@ import org.springframework.web.multipart.MultipartFile;
 import com.circleup.media_service.dto.MediaResponse;
 import com.circleup.media_service.exception.InvalidFileException;
 import com.circleup.media_service.exception.InvalidRequestException;
+import com.circleup.media_service.exception.MediaNotFoundException;
 import com.circleup.media_service.exception.NotGroupMemberException;
+import com.circleup.media_service.exception.OperationNotPermittedException;
 import com.circleup.media_service.exception.StorageException;
 import com.circleup.media_service.model.Media;
 import com.circleup.media_service.repository.MediaRepository;
 
 import lombok.extern.slf4j.Slf4j;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 /**
@@ -217,13 +222,106 @@ public class MediaService {
         }
     }
 
-    // Internal cleanup only (there is no delete API). A failure here is logged, not thrown,
-    // so the client still sees the original error.
+    /**
+     * A stored file, ready to stream to the client. Whoever writes it out must close {@code content}.
+     *
+     * @param fileName the original file name; null for thumbnails
+     */
+    public record StoredFile(InputStream content, String contentType, long contentLength, String fileName) {
+    }
+
+    /**
+     * The original image. Personal images: only the uploader. Group images: any current member.
+     *
+     * @throws MediaNotFoundException                 no such image
+     * @throws OperationNotPermittedException         someone else's personal image
+     * @throws NotGroupMemberException                not a member of the image's group
+     * @throws StorageException                       SeaweedFS could not return the file
+     */
+    public StoredFile download(UUID mediaId, UUID userId, String bearerToken) {
+        Media media = findMedia(mediaId);
+        requireCanView(media, userId, bearerToken);
+
+        ResponseInputStream<GetObjectResponse> content = getObject(media.getObjectKey());
+        return new StoredFile(content, media.getContentType(), content.response().contentLength(), media.getFileName());
+    }
+
+    /**
+     * The JPEG thumbnail, with the same access rules as {@link #download}.
+     *
+     * @throws MediaNotFoundException also when the image has no thumbnail
+     */
+    public StoredFile thumbnail(UUID mediaId, UUID userId, String bearerToken) {
+        Media media = findMedia(mediaId);
+        requireCanView(media, userId, bearerToken);
+
+        if (media.getThumbnailKey() == null) {
+            throw new MediaNotFoundException("This image has no thumbnail");
+        }
+        ResponseInputStream<GetObjectResponse> content = getObject(media.getThumbnailKey());
+        return new StoredFile(content, "image/jpeg", content.response().contentLength(), null);
+    }
+
+    /**
+     * Only the uploader may delete an image, and for a group image only while still a member.
+     * The metadata row goes first; the original and thumbnail are then removed from SeaweedFS on a
+     * best-effort basis (a failure is logged and leaves an unreferenced object, never a broken row).
+     * Albums and other images are not affected.
+     */
+    public void delete(UUID mediaId, UUID userId, String bearerToken) {
+        Media media = findMedia(mediaId);
+        if (!media.getUploadedBy().equals(userId)) {
+            throw new OperationNotPermittedException("Only the uploader can delete this image");
+        }
+        if (media.getGroupId() != null) {
+            requireMember(media.getGroupId(), userId, bearerToken);
+        }
+
+        mediaRepository.delete(media);
+
+        deleteObjectQuietly(media.getObjectKey());
+        if (media.getThumbnailKey() != null) {
+            deleteObjectQuietly(media.getThumbnailKey());
+        }
+    }
+
+    private Media findMedia(UUID mediaId) {
+        return mediaRepository.findById(mediaId).orElseThrow(() -> new MediaNotFoundException(mediaId));
+    }
+
+    private void requireCanView(Media media, UUID userId, String bearerToken) {
+        if (media.getGroupId() == null) {
+            if (!media.getUploadedBy().equals(userId)) {
+                throw new OperationNotPermittedException("You cannot access this image");
+            }
+        } else {
+            requireMember(media.getGroupId(), userId, bearerToken);
+        }
+    }
+
+    private void requireMember(UUID groupId, UUID userId, String bearerToken) {
+        if (!groupMembershipClient.isMember(groupId, userId, bearerToken)) {
+            throw new NotGroupMemberException(groupId);
+        }
+    }
+
+    // Opened before the response starts, so a SeaweedFS failure (including a missing object) can
+    // still become a 502 instead of a broken download
+    private ResponseInputStream<GetObjectResponse> getObject(String objectKey) {
+        try {
+            return s3Client.getObject(GetObjectRequest.builder().bucket(bucket).key(objectKey).build());
+        } catch (SdkException e) {
+            throw new StorageException("Download of " + objectKey + " failed", e);
+        }
+    }
+
+    // Best effort: a failure is logged, not thrown, so the client still sees the original
+    // outcome (the upload error, or the completed delete)
     private void deleteObjectQuietly(String objectKey) {
         try {
             s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(objectKey).build());
         } catch (SdkException e) {
-            log.error("Could not remove orphaned object {} after a failed metadata save", objectKey, e);
+            log.error("Could not remove object {}; it is left unreferenced in the bucket", objectKey, e);
         }
     }
 
