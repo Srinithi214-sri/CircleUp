@@ -11,7 +11,7 @@ export class ApiError extends Error {
 
 const OFFLINE_MESSAGE = "Can't reach CircleUp. Check that the backend is running, then try again.";
 
-async function request(path, { method = 'GET', body, token } = {}) {
+export async function request(path, { method = 'GET', body, token } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -67,10 +67,4 @@ export async function login(email, password) {
 export async function register(user) {
   const text = await request('/users/register', { method: 'POST', body: user });
   return text ? JSON.parse(text) : null;
-}
-
-/** GET /groups: the groups the logged-in user belongs to. */
-export async function getMyGroups(token, { page = 0, size = 20 } = {}) {
-  const text = await request(`/groups?page=${page}&size=${size}`, { token });
-  return JSON.parse(text);
 }

@@ -15,7 +15,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+
+import com.example.circleup.realtime.delivery.RealtimeEventPublisher;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -34,6 +37,11 @@ abstract class IntegrationTest {
 
 	@Autowired
 	protected MockMvc mockMvc;
+
+	//A fake, so the tests never write to a real Valkey (one may be running on this machine).
+	//realtime/LiveNotificationTest checks that a real published entry reaches the browser.
+	@MockitoBean
+	protected RealtimeEventPublisher realtimeEvents;
 
 	@DynamicPropertySource
 	static void publicKey(DynamicPropertyRegistry registry) throws Exception {

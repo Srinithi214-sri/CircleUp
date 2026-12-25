@@ -1,0 +1,751 @@
+/* Expense screens. Colours and fonts come from the variables in src/styles.css; nothing here
+   restyles the shared .button, .field or .banner, apart from the 44px touch height below. */
+
+/* ---------- Frame ---------- */
+.exp {
+  min-height: 100dvh;
+}
+
+.exp__main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 5vw, 3rem) clamp(1.25rem, 5vw, 3rem) 4rem;
+}
+
+/* Icons sit next to button text; small buttons are still 44px tall for fingers */
+.exp .button {
+  gap: 0.4rem;
+  text-decoration: none;
+}
+
+.exp .button--small,
+.exp .button--ghost {
+  min-height: 2.75rem;
+}
+
+.exp-back {
+  flex: none;
+}
+
+.exp__heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.exp__title {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: clamp(1.75rem, 1.3rem + 1.8vw, 2.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--blue);
+  overflow-wrap: anywhere;
+}
+
+.exp__subtitle,
+.exp-muted,
+.exp-count {
+  color: var(--muted);
+}
+
+/* ---------- Tabs ---------- */
+.exp-tabs {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.25rem; /* room for the focus outline */
+  margin: -0.25rem;
+  scrollbar-width: none;
+}
+
+.exp-tab {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  color: var(--blue);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-decoration: none;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.exp-tab:hover {
+  color: var(--blue-deep);
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+
+.exp-tab.is-active {
+  background: var(--blue);
+  color: var(--paper);
+  box-shadow: none;
+}
+
+.exp-tab.is-active:hover {
+  background: var(--blue-deep);
+}
+
+/* ---------- Sections and labels ---------- */
+.exp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* The shared banner brings its own top margin; the section's gap already spaces it */
+.exp-section .banner,
+.exp-form .banner {
+  margin-top: 0;
+}
+
+.exp-section__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.exp-label {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.exp-subheading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.exp-page-title {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: clamp(1.4rem, 1.1rem + 1.2vw, 1.9rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--blue);
+  overflow-wrap: anywhere;
+}
+
+.exp-amount {
+  font-family: var(--display);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--blue);
+  white-space: nowrap;
+}
+
+.exp-big-amount {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.25rem);
+  letter-spacing: -0.03em;
+  color: var(--blue);
+  white-space: nowrap;
+}
+
+.exp-summary {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: clamp(1.3rem, 1rem + 1.2vw, 1.75rem);
+  letter-spacing: -0.02em;
+  color: var(--blue);
+}
+
+.exp-more {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+.exp-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Loading, error and empty ---------- */
+.exp-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.5rem;
+  border: 1.5px dashed var(--line);
+  border-radius: 1rem;
+  color: var(--muted);
+}
+
+/* ---------- Cards ---------- */
+.exp-card {
+  padding: 1rem 1.25rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1rem;
+  background: var(--field);
+}
+
+/* The current user's own items */
+.exp-card--mine {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--paper);
+}
+
+.exp-card--mine .exp-amount,
+.exp-card--mine .exp-balance__net {
+  color: var(--paper);
+}
+
+.exp-card--mine .exp-balance__meta,
+.exp-card--mine .exp-payment__meta,
+.exp-card--mine .exp-muted {
+  color: color-mix(in srgb, var(--paper) 78%, transparent);
+}
+
+.exp-card--mine .exp-button-outline {
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--paper);
+}
+
+.exp-card--mine .exp-button-outline:hover {
+  background: color-mix(in srgb, var(--paper) 12%, transparent);
+}
+
+.exp-card--mine :focus-visible {
+  outline-color: var(--paper);
+}
+
+.exp-cards,
+.exp-list,
+.exp-shares,
+.exp-people {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- Avatars ---------- */
+.exp-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: #e3eaf6;
+  color: var(--blue);
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.exp-avatar--small {
+  width: 2rem;
+  height: 2rem;
+  font-size: 0.75rem;
+}
+
+/* ---------- Secondary (outline) pill ---------- */
+.exp-button-outline {
+  background: transparent;
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+
+.exp-button-outline:hover {
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  color: var(--blue-deep);
+}
+
+.exp-button-outline:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.exp-link-button {
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--blue);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.exp-link-button:hover {
+  color: var(--blue-deep);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* ---------- Expense rows ---------- */
+.exp-row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  min-height: 2.75rem;
+  padding: 1rem 1.25rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1rem;
+  background: var(--field);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.15s;
+}
+
+.exp-row:hover {
+  color: var(--ink);
+  border-color: var(--blue);
+}
+
+.exp-row__date {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.exp-row__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.exp-row__title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exp-row__meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.exp-row__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+.exp-chip {
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--blue) 9%, var(--paper));
+  color: var(--blue);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* ---------- Pager ---------- */
+.exp-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.exp-pager__where {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* ---------- Expense details ---------- */
+.exp-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 1.5rem;
+}
+
+.exp-detail__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.exp-detail__top > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.exp-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+}
+
+.exp-facts dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.exp-facts dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.exp-detail h3 {
+  margin-bottom: 0.5rem;
+}
+
+.exp-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.exp-share {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.exp-share__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exp-share.is-mine .exp-share__name {
+  font-weight: 600;
+}
+
+.exp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.exp-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border: 1.5px solid var(--blue);
+  border-radius: 1rem;
+  background: var(--field);
+}
+
+.exp-confirm p {
+  font-weight: 500;
+}
+
+.exp-confirm--inline {
+  margin-top: 0.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* ---------- Form ---------- */
+.exp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.exp-select {
+  cursor: pointer;
+}
+
+.exp-textarea {
+  height: auto;
+  min-height: 6rem;
+  padding: 0.75rem 0.95rem;
+  resize: vertical;
+}
+
+.exp-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.exp-fieldset legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+}
+
+.exp-fieldset__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.exp-fieldset__top legend {
+  float: left; /* lets the legend sit in the flex row next to the button */
+  margin: 0;
+}
+
+.exp-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.exp-segment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  color: var(--blue);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.exp-segment:hover {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+
+/* The radio stays in the page for keyboards and screen readers, but the pill is what you see */
+.exp-segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.exp-segment:has(input:checked) {
+  background: var(--blue);
+  color: var(--paper);
+  box-shadow: none;
+}
+
+.exp-segment:has(input:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+
+.exp-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1rem;
+  background: var(--field);
+}
+
+.exp-person.is-checked {
+  border-color: var(--blue);
+}
+
+.exp-person__pick {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: 1 1 12rem;
+  min-height: 2.75rem;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.exp-person__pick input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+
+.exp-person__share {
+  display: grid;
+  grid-template-columns: auto 8rem;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.exp-person__share .field__error {
+  grid-column: 1 / -1;
+}
+
+.exp-person__share-label {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.exp-person__input {
+  height: 2.75rem;
+}
+
+.exp-person__share.field--invalid .field__input {
+  border-color: var(--error);
+}
+
+/* ---------- Balances, debts and payments ---------- */
+.exp-balance,
+.exp-payment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+}
+
+.exp-balance__name,
+.exp-payment__who {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.exp-balance__meta,
+.exp-payment__meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.exp-balance__net {
+  font-family: var(--display);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--blue);
+  text-align: right;
+}
+
+.exp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.exp-debt,
+.exp-settle__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.exp-debt__people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.exp-debt__arrow {
+  flex: none;
+  color: var(--muted);
+}
+
+.exp-card--mine .exp-debt__arrow {
+  color: var(--paper);
+}
+
+.exp-settle__action {
+  margin-top: 0.75rem;
+}
+
+.exp-payment__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.exp-status {
+  font-weight: 600;
+}
+
+.exp-status--pending {
+  color: var(--ink);
+}
+
+.exp-status--cancelled {
+  text-decoration: line-through;
+}
+
+.exp-card--mine .exp-status--pending {
+  color: var(--paper);
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 520px) {
+  .exp-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .exp-row__date {
+    grid-column: 1 / -1;
+  }
+
+  .exp-balance,
+  .exp-payment {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .exp-balance__net,
+  .exp-payment__side {
+    grid-column: 2;
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .exp-detail__top,
+  .exp-debt,
+  .exp-settle__row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .exp-pager__where {
+    display: none;
+  }
+
+  .exp-person__share {
+    flex: 1 1 100%;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
