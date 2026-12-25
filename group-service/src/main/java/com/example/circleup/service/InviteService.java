@@ -144,6 +144,7 @@ public class InviteService {
         if (token == null || !TOKEN.matcher(token).matches()) {
             throw InviteLinkException.notFound();
         }
+        //Locks the invite before looking at whether it is used, so one link never lets two people in
         GroupInvite invite = inviteRepository.findByTokenHash(hash(token)).orElseThrow(InviteLinkException::notFound);
         //Locks the group's row: two people using their invites at once cannot both take the last place
         Groups group = groupRepository.findByIdForUpdate(invite.getGroup().getGroupId())

@@ -16,7 +16,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -131,6 +137,32 @@ class InviteApiTest extends IntegrationTest {
 		accept(tokenWithEmail(stranger, "another@example.com"), token)
 				.andExpect(status().isGone())
 				.andExpect(jsonPath("$.reason").value("USED"));
+	}
+
+	@Test
+	void whenSeveralPeopleOpenTheSameLinkAtOnceOnlyOneJoins() throws Exception {
+		String groupId = createGroup("Hikers");
+		String token = tokenIn(JsonPath.read(invite(owner, groupId, "{\"phone\":\"+919876543210\"}")
+				.andReturn().getResponse().getContentAsString(), "$.link"));
+
+		int people = 3; //the group has room for all of them, so only the invite can stop them
+		CyclicBarrier together = new CyclicBarrier(people);
+		List<Future<Integer>> answers = new ArrayList<>();
+		try (ExecutorService pool = Executors.newFixedThreadPool(people)) {
+			for (int i = 0; i < people; i++) {
+				String person = token(UUID.randomUUID());
+				answers.add(pool.submit(() -> {
+					together.await();
+					return accept(person, token).andReturn().getResponse().getStatus();
+				}));
+			}
+		}
+
+		List<Integer> statuses = new ArrayList<>();
+		for (Future<Integer> answer : answers) {
+			statuses.add(answer.get());
+		}
+		assertThat(statuses).containsExactlyInAnyOrder(200, 410, 410);
 	}
 
 	@Test
