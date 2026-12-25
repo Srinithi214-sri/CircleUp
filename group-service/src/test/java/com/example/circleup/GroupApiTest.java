@@ -153,9 +153,15 @@ class GroupApiTest extends IntegrationTest {
 
 		mockMvc.perform(as(owner, delete("/groups/" + id + "/members/" + owner)))
 				.andExpect(status().isConflict());
+		//A refused removal tells nobody
+		verify(eventBus, never()).publish(any(), anyMap());
+
 		mockMvc.perform(as(member, delete("/groups/" + id + "/members/" + member)))
 				.andExpect(status().isNoContent());
 		mockMvc.perform(as(member, get("/groups/" + id))).andExpect(status().isNotFound());
+		//The other services are told, so the member's open pages can drop the group
+		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+				eq(Map.of("type", "MEMBER_REMOVED", "groupId", id, "userId", member.toString())));
 		mockMvc.perform(as(member, delete("/groups/" + id + "/members/" + member)))
 				.andExpect(status().isNotFound());
 	}
@@ -175,6 +181,8 @@ class GroupApiTest extends IntegrationTest {
 				.andExpect(status().isForbidden());
 		mockMvc.perform(as(admin, delete("/groups/" + id + "/members/" + other)))
 				.andExpect(status().isNoContent());
+		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+				eq(Map.of("type", "MEMBER_REMOVED", "groupId", id, "userId", other.toString())));
 		mockMvc.perform(as(admin, delete("/groups/" + id + "/members/" + owner)))
 				.andExpect(status().isConflict());
 
