@@ -63,6 +63,24 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
+  # Refresh and logout work with a refresh token even after the access token has expired
+  - id: refresh-and-logout
+    uris:
+      - /users/refresh
+      - /users/logout
+    plugins:
+      limit-count:
+        count: 30
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        rejected_msg: "Too many attempts, try again later"
+    upstream:
+      service_name: AUTHENTICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
   - id: authentication-service
     uri: /users/*
     plugin_config_id: logged-in
@@ -111,11 +129,20 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
+  # Higher priority than group-service (/groups/*) so group event routes always reach EVENT-SERVICE.
+  - id: group-events
+    uri: /groups/*/events
+    priority: 10
+    plugin_config_id: logged-in
+    upstream:
+      service_name: EVENT-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
   - id: event-service
     uris:
       - /events
       - /events/*
-      - /groups/*/events
     plugin_config_id: logged-in
     upstream:
       service_name: EVENT-SERVICE

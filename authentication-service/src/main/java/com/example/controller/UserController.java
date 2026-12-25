@@ -1,10 +1,13 @@
 package com.example.controller;
 
 
+import com.example.dto.AuthTokenResponse;
 import com.example.dto.LoginUserDTO;
+import com.example.dto.RefreshTokenRequest;
 import com.example.dto.UserDTO;
 import com.example.dto.UserResponse;
-import com.example.security.JwtUtil;
+import com.example.security.CustomerUserDetails;
+import com.example.service.RefreshTokenService;
 import com.example.service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,7 +16,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -27,7 +29,7 @@ public class UserController {
     private AuthenticationManager authenticationManager;
 
     @Autowired
-    private JwtUtil jwtUtil;
+    private RefreshTokenService refreshTokenService;
 
     @GetMapping("/dashboard")
     public ResponseEntity<String> dashboard(){
@@ -45,15 +47,25 @@ public class UserController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<String> login(@Valid @RequestBody LoginUserDTO loginUserDTO){
+    public ResponseEntity<AuthTokenResponse> login(@Valid @RequestBody LoginUserDTO loginUserDTO){
         Authentication auth = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(loginUserDTO.getEmail(), loginUserDTO.getPassword())
         );
-        UserDetails userDetails = (UserDetails) auth.getPrincipal();
-        String token = jwtUtil.generateToken(userDetails);
+        CustomerUserDetails userDetails = (CustomerUserDetails) auth.getPrincipal();
+        AuthTokenResponse tokens = refreshTokenService.issueTokenPair(userDetails);
 
-        return ResponseEntity
-                .status(HttpStatus.ACCEPTED)
-                .body(token);
+        return ResponseEntity.ok(tokens);
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthTokenResponse> refresh(@Valid @RequestBody RefreshTokenRequest request){
+        AuthTokenResponse tokens = refreshTokenService.refresh(request.refreshToken());
+        return ResponseEntity.ok(tokens);
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@Valid @RequestBody RefreshTokenRequest request){
+        refreshTokenService.logout(request.refreshToken());
+        return ResponseEntity.noContent().build();
     }
 }

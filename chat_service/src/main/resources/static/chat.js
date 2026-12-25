@@ -180,6 +180,8 @@
     groupId: '',
     apiBase: '',
     token: '',
+    refreshToken: '',
+    refreshPromise: null,
     ownUserId: '',
     ownName: '',
     messagesById: new Map(), // numeric id -> message object
@@ -472,7 +474,44 @@
     return wrap;
   }
 
-  async function apiFetch(path, options = {}) {
+  async function refreshAccessToken() {
+    if (!state.refreshToken || !state.apiBase) {
+      return false;
+    }
+    if (state.refreshPromise) {
+      return state.refreshPromise;
+    }
+    state.refreshPromise = (async () => {
+      try {
+        const res = await fetch(`${state.apiBase}/users/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: state.refreshToken })
+        });
+        if (!res.ok) {
+          state.refreshToken = '';
+          return false;
+        }
+        const data = await res.json();
+        if (!data.accessToken || !data.refreshToken) {
+          state.refreshToken = '';
+          return false;
+        }
+        state.token = data.accessToken;
+        state.refreshToken = data.refreshToken;
+        el.token.value = data.accessToken;
+        updateIdentityPreview();
+        return true;
+      } catch (_) {
+        return false;
+      } finally {
+        state.refreshPromise = null;
+      }
+    })();
+    return state.refreshPromise;
+  }
+
+  async function apiFetch(path, options = {}, retried = false) {
     const res = await fetch(`${state.apiBase}${path}`, {
       ...options,
       headers: {
@@ -481,6 +520,12 @@
         ...(options.headers || {})
       }
     });
+    if (res.status === 401 && !retried && state.refreshToken) {
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        return apiFetch(path, options, true);
+      }
+    }
     if (!res.ok) {
       let detail = `HTTP ${res.status}`;
       try {
@@ -734,8 +779,11 @@
         body: JSON.stringify({ email, password })
       });
       if (!res.ok) throw new Error(`Login failed (HTTP ${res.status})`);
-      const token = (await res.text()).trim().replace(/^"|"$/g, '');
+      const data = await res.json();
+      const token = data.accessToken;
+      if (!token) throw new Error('Login response did not include an accessToken');
       el.token.value = token;
+      state.refreshToken = data.refreshToken || '';
       updateIdentityPreview();
       log(`Logged in as ${email}`, 'ok');
     } catch (err) {

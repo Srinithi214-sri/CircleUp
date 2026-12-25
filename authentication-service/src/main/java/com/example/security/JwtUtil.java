@@ -22,6 +22,10 @@ public class JwtUtil {
     @Value("${jwt.expiration}")
     private long expiration;
 
+    public long getExpirationSeconds() {
+        return expiration / 1000L;
+    }
+
 
     public String generateToken(UserDetails userDetails) {
         JwtBuilder token = Jwts.builder()
