@@ -110,7 +110,7 @@ abstract class RealtimeTest {
             headers.add("Authorization", "Bearer " + token);
         }
         TestConnection connection = new TestConnection();
-        connection.start(stompClient.connectAsync("ws://localhost:" + port + "/ws",
+        connection.start(stompClient.connectAsync("ws://localhost:" + port + "/notification/ws",
                 new WebSocketHttpHeaders(), headers, connection));
         connections.add(connection);
         return connection;

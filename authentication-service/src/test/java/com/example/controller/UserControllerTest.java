@@ -4,29 +4,41 @@ import com.example.dto.LoginUserDTO;
 import com.example.dto.UserDTO;
 import com.example.exception.GlobalExceptionHandler;
 import com.example.exception.UserAlreadyExistsException;
+import com.example.model.RefreshToken;
 import com.example.model.Role;
 import com.example.model.User;
+import com.example.model.UserStatus;
+import com.example.repository.RefreshTokenRepository;
 import com.example.repository.UserRepository;
+import com.example.security.CustomerUserDetails;
 import com.example.security.JwtUtil;
+import com.example.service.RefreshTokenService;
 import com.example.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -37,25 +49,81 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class UserControllerTest {
 
     private final List<User> users = new ArrayList<>();
+    private final Map<UUID, RefreshToken> refreshTokens = new HashMap<>();
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private UserController userController;
+    private RefreshTokenService refreshTokenService;
     private PublicKey jwtPublicKey;
     private MockMvc mockMvc;
+    private User loginUser;
+    private Instant now;
 
     @BeforeEach
     void setUp() throws Exception {
+        now = Instant.parse("2026-12-25T10:00:00Z");
+
+        loginUser = new User();
+        loginUser.setId(UUID.randomUUID());
+        loginUser.setFullName("Test Member");
+        loginUser.setEmail("member@example.com");
+        loginUser.setPassword(passwordEncoder.encode("correct-password"));
+        loginUser.setDateOfBirth(LocalDate.of(1990, 1, 1));
+        loginUser.setRegion("North");
+        loginUser.setRole(Role.MEMBER);
+        loginUser.setStatus(UserStatus.ACTIVE);
+
         UserRepository userRepository = (UserRepository) Proxy.newProxyInstance(
                 UserRepository.class.getClassLoader(),
                 new Class<?>[]{UserRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "existsByEmail" -> users.stream().anyMatch(user -> user.getEmail().equals(args[0]));
                     case "existsByPhoneNumber" -> users.stream().anyMatch(user -> user.getPhoneNumber().equals(args[0]));
+                    case "findById" -> {
+                        UUID id = (UUID) args[0];
+                        if (loginUser.getId().equals(id)) {
+                            yield Optional.of(loginUser);
+                        }
+                        yield users.stream().filter(u -> id.equals(u.getId())).findFirst();
+                    }
                     case "save" -> {
                         User user = (User) args[0];
+                        if (user.getId() == null) {
+                            user.setId(UUID.randomUUID());
+                        }
                         users.add(user);
                         yield user;
                     }
                     case "toString" -> "In-memory UserRepository";
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+
+        RefreshTokenRepository refreshTokenRepository = (RefreshTokenRepository) Proxy.newProxyInstance(
+                RefreshTokenRepository.class.getClassLoader(),
+                new Class<?>[]{RefreshTokenRepository.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "save" -> {
+                        RefreshToken rt = (RefreshToken) args[0];
+                        if (rt.getId() == null) {
+                            rt.setId(UUID.randomUUID());
+                        }
+                        refreshTokens.put(rt.getId(), rt);
+                        yield rt;
+                    }
+                    case "findByTokenHash" -> refreshTokens.values().stream()
+                            .filter(rt -> rt.getTokenHash().equals(args[0]))
+                            .findFirst();
+                    case "markRevokedIfActive" -> {
+                        UUID id = (UUID) args[0];
+                        Instant at = (Instant) args[1];
+                        RefreshToken rt = refreshTokens.get(id);
+                        if (rt != null && !rt.isRevoked() && rt.getExpiresAt().isAfter(at)) {
+                            rt.setRevoked(true);
+                            rt.setRevokedAt(at);
+                            yield 1;
+                        }
+                        yield 0;
+                    }
+                    case "toString" -> "In-memory RefreshTokenRepository";
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
 
@@ -70,18 +138,21 @@ class UserControllerTest {
         JwtUtil jwtUtil = new JwtUtil();
         setField(jwtUtil, "privateKey", keyPair.getPrivate());
         setField(jwtUtil, "publicKey", keyPair.getPublic());
-        setField(jwtUtil, "expiration", 60_000L);
+        setField(jwtUtil, "expiration", 900_000L);
+
+        refreshTokenService = new RefreshTokenService();
+        setField(refreshTokenService, "refreshTokenRepository", refreshTokenRepository);
+        setField(refreshTokenService, "userRepository", userRepository);
+        setField(refreshTokenService, "jwtUtil", jwtUtil);
+        setField(refreshTokenService, "refreshExpirationMillis", 604_800_000L);
+        setField(refreshTokenService, "clock", Clock.fixed(now, ZoneOffset.UTC));
 
         AuthenticationManager authenticationManager = authentication -> {
             if (!"member@example.com".equals(authentication.getName())
                     || !"correct-password".equals(authentication.getCredentials())) {
                 throw new BadCredentialsException("Invalid credentials");
             }
-            UserDetails principal = org.springframework.security.core.userdetails.User
-                    .withUsername("member@example.com")
-                    .password(passwordEncoder.encode("correct-password"))
-                    .authorities("ROLE_MEMBER")
-                    .build();
+            CustomerUserDetails principal = new CustomerUserDetails(loginUser);
             return UsernamePasswordAuthenticationToken.authenticated(
                     principal,
                     authentication.getCredentials(),
@@ -92,9 +163,9 @@ class UserControllerTest {
         userController = new UserController();
         setField(userController, "userService", userService);
         setField(userController, "authenticationManager", authenticationManager);
-        setField(userController, "jwtUtil", jwtUtil);
+        setField(userController, "refreshTokenService", refreshTokenService);
 
-        //Sends real HTTP requests to the controller, with the error handler, but without starting the app
+        // Sends real HTTP requests to the controller, with the error handler, but without starting the app
         mockMvc = MockMvcBuilders.standaloneSetup(userController)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -180,21 +251,81 @@ class UserControllerTest {
     }
 
     @Test
-    void logsInSuccessfullyAndReturnsJwt() {
+    void logsInSuccessfullyAndReturnsJsonTokenPair() {
         LoginUserDTO loginUserDTO = new LoginUserDTO();
         loginUserDTO.setEmail("member@example.com");
         loginUserDTO.setPassword("correct-password");
 
         var response = userController.login(loginUserDTO);
 
-        assertEquals(202, response.getStatusCode().value());
+        assertEquals(200, response.getStatusCode().value());
         assertNotNull(response.getBody());
+        assertNotNull(response.getBody().refreshToken());
+        assertEquals("Bearer", response.getBody().tokenType());
+        assertEquals(900L, response.getBody().expiresIn());
         assertEquals("member@example.com", io.jsonwebtoken.Jwts.parser()
                 .verifyWith(jwtPublicKey)
                 .build()
-                .parseSignedClaims(response.getBody())
+                .parseSignedClaims(response.getBody().accessToken())
                 .getPayload()
                 .getSubject());
+    }
+
+    @Test
+    void refreshRotatesTokensRejectsReuseAndExpiryAndLogout() throws Exception {
+        MvcResult loginResult = mockMvc.perform(post("/users/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"member@example.com\", \"password\": \"correct-password\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.expiresIn").value(900))
+                .andReturn();
+
+        String firstRefresh = extractJsonField(loginResult.getResponse().getContentAsString(), "refreshToken");
+
+        // Rotate once
+        MvcResult refreshResult = mockMvc.perform(post("/users/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"" + firstRefresh + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn();
+        String secondRefresh = extractJsonField(refreshResult.getResponse().getContentAsString(), "refreshToken");
+        assertNotEquals(firstRefresh, secondRefresh);
+
+        // Reuse returns 401
+        mockMvc.perform(post("/users/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"" + firstRefresh + "\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
+
+        // Logout revokes secondRefresh -> 204, then refresh returns 401
+        mockMvc.perform(post("/users/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"" + secondRefresh + "\"}"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/users/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"" + secondRefresh + "\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
+
+        // Expired token returns 401
+        MvcResult loginAgain = mockMvc.perform(post("/users/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"member@example.com\", \"password\": \"correct-password\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String thirdRefresh = extractJsonField(loginAgain.getResponse().getContentAsString(), "refreshToken");
+        setField(refreshTokenService, "clock", Clock.fixed(now.plusMillis(604_800_001L), ZoneOffset.UTC));
+        mockMvc.perform(post("/users/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"" + thirdRefresh + "\"}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -204,6 +335,15 @@ class UserControllerTest {
         loginUserDTO.setPassword("wrong-password");
 
         assertThrows(BadCredentialsException.class, () -> userController.login(loginUserDTO));
+    }
+
+    private static String extractJsonField(String json, String fieldName) {
+        String key = "\"" + fieldName + "\":\"";
+        int start = json.indexOf(key);
+        assertTrue(start >= 0, "Missing field " + fieldName + " in " + json);
+        int valueStart = start + key.length();
+        int valueEnd = json.indexOf('"', valueStart);
+        return json.substring(valueStart, valueEnd);
     }
 
     private static UserDTO validUser(String email, String phone) {
@@ -222,5 +362,4 @@ class UserControllerTest {
         field.setAccessible(true);
         field.set(target, value);
     }
-
 }

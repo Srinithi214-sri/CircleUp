@@ -9,7 +9,7 @@ global_rules:
 
       # Websites that browsers allow to call the API. Add the real frontend address here.
       cors:
-        allow_origins: "http://localhost:3000,http://localhost:5173"
+        allow_origins: "http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085"
         allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
         # Idempotency-Key: sent when recording a payment, so a retry is never recorded twice (expense-service)
         allow_headers: "Authorization,Content-Type,X-Request-Id,Idempotency-Key"
@@ -64,11 +64,49 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
+  # Refresh and logout work with a refresh token even after the access token has expired
+  - id: refresh-and-logout
+    uris:
+      - /users/refresh
+      - /users/logout
+    plugins:
+      limit-count:
+        count: 30
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        rejected_msg: "Too many attempts, try again later"
+    upstream:
+      service_name: AUTHENTICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
   - id: authentication-service
     uri: /users/*
     plugin_config_id: logged-in
     upstream:
       service_name: AUTHENTICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # More specific than the Group Service route for group history.
+  - id: chat-history
+    uri: /groups/*/messages
+    priority: 10
+    plugin_config_id: logged-in
+    upstream:
+      service_name: CHAT-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # The browser sends its bearer token in the STOMP CONNECT frame, after HTTP upgrade.
+  # Chat Service authenticates CONNECT and checks each group subscription.
+  - id: chat-websocket
+    uri: /chat/ws
+    enable_websocket: true
+    upstream:
+      service_name: CHAT-SERVICE
       discovery_type: eureka
       type: roundrobin
 
@@ -92,15 +130,11 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
-  # Live updates (new notifications, call signals) over a WebSocket. There is no openid-connect here on
-  # purpose: a browser can't add an Authorization header to a WebSocket, so notification-service checks
-  # the token in the STOMP CONNECT frame instead, and closes the connection if it's missing or expired.
-  # Heartbeats every 10 s keep the connection open past APISIX's 60 s idle timeout.
+  # Live updates (new notifications, call signals) over a WebSocket.
   - id: notification-websocket
-    uri: /ws
+    uri: /notification/ws
     enable_websocket: true
     plugins:
-      # Opening a connection, not each message: 30 per minute per IP address is plenty for reconnects
       limit-count:
         count: 30
         time_window: 60
@@ -113,11 +147,13 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
+  # Event Service routes
   - id: event-service
     uris:
       - /events
       - /events/*
       - /groups/*/events
+    priority: 10
     plugin_config_id: logged-in
     upstream:
       service_name: EVENT-SERVICE

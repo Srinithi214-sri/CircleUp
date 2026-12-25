@@ -14,7 +14,7 @@ import com.example.circleup.grpc.NotificationType;
 import com.example.circleup.grpc.SendNotificationRequest;
 import com.example.entity.Event;
 import io.grpc.Status;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -51,7 +51,7 @@ class EventNotifierTest {
 
     private Event meetup() {
         Event event = Event.create(groupId, UUID.randomUUID(), "  CircleUp meetup ", null, "Community Hall",
-                LocalDateTime.of(2026, 12, 28, 18, 0), LocalDateTime.of(2026, 12, 28, 20, 0));
+                Instant.parse("2026-12-28T18:00:00Z"), Instant.parse("2026-12-28T20:00:00Z"));
         ReflectionTestUtils.setField(event, "eventId", eventId);
         return event;
     }

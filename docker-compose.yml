@@ -176,11 +176,19 @@ services:
       SPRING_DATA_REDIS_HOST: valkey
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
-      # New and cancelled events notify the circle over gRPC; if notification-service is down, events still save
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090      # Notification Service integration
       NOTIFICATION_SERVICE_GRPC_TARGET: static://notification-service:9091
+
+      # Event ↔ Chat gRPC integration
+      EVENT_SERVICE_GRPC_PORT: 9093
+      CHAT_SERVICE_GRPC_HOST: chat-service
+      CHAT_SERVICE_GRPC_PORT: 9092
+      INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
+
     secrets:
       - jwt_public_key
+    # Host 8084 maps to container 8083 to avoid clashing with expense-service (8083).
+    # Internal gRPC port 9093 is intentionally NOT published to the host.
     ports:
       - "8084:8083"
     depends_on:
@@ -192,6 +200,53 @@ services:
         condition: service_started
       group-service:
         condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8083/actuator/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  chat-service:
+    build:
+      context: ./chat_service
+      dockerfile: Dockerfile
+    container_name: circleup-chat-service
+    ports:
+      - "8085:8084"
+    environment:
+      SERVER_PORT: 8084
+      CHAT_DATABASE_URL: jdbc:postgresql://postgres:5432/chats_db
+      SPRING_DATA_REDIS_HOST: valkey
+      DB_USERNAME: circleup
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      GROUP_SERVICE_GRPC_HOST: group-service
+      GROUP_SERVICE_GRPC_PORT: 9090
+      GROUP_SERVICE_GRPC_DEADLINE: 2s
+      EVENT_SERVICE_GRPC_HOST: event-service
+      EVENT_SERVICE_GRPC_PORT: 9093
+      INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
+      WEBSOCKET_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085
+    secrets:
+      - jwt_public_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+      valkey:
+        condition: service_started
+      group-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8084/actuator/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     networks:
       - circleup-network
     restart: unless-stopped

@@ -1,11 +1,12 @@
 package com.example.controller;
 
-import com.example.dto.EventRequest;
+import com.example.dto.CreateEventRequest;
 import com.example.dto.EventResponse;
+import com.example.dto.PageResponse;
+import com.example.dto.UpdateEventRequest;
 import com.example.response.ApiResponse;
 import com.example.service.EventService;
 import jakarta.validation.Valid;
-import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -16,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -26,20 +27,26 @@ public class EventController {
 
     @PostMapping("/groups/{groupId}/events")
     public ResponseEntity<ApiResponse<EventResponse>> createEvent(
-            @PathVariable UUID groupId, @Valid @RequestBody EventRequest request) {
+            @PathVariable UUID groupId, @Valid @RequestBody CreateEventRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Event created successfully", eventService.createEvent(groupId, request)));
     }
 
     @GetMapping("/groups/{groupId}/events")
-    public ResponseEntity<ApiResponse<List<EventResponse>>> getGroupEvents(@PathVariable UUID groupId) {
+    public ResponseEntity<ApiResponse<PageResponse<EventResponse>>> getGroupEvents(
+            @PathVariable UUID groupId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(ApiResponse.success("Group events retrieved successfully",
-                eventService.getEventsByGroup(groupId)));
+                eventService.getEventsByGroup(groupId, page, size)));
     }
 
     @GetMapping("/events/my-events")
-    public ResponseEntity<ApiResponse<List<EventResponse>>> getMyEvents() {
-        return ResponseEntity.ok(ApiResponse.success("Your events retrieved successfully", eventService.getMyEvents()));
+    public ResponseEntity<ApiResponse<PageResponse<EventResponse>>> getMyEvents(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(ApiResponse.success("Your events retrieved successfully",
+                eventService.getMyEvents(page, size)));
     }
 
     @GetMapping("/events/{eventId}")
@@ -49,7 +56,7 @@ public class EventController {
 
     @PutMapping("/events/{eventId}")
     public ResponseEntity<ApiResponse<EventResponse>> updateEvent(
-            @PathVariable UUID eventId, @Valid @RequestBody EventRequest request) {
+            @PathVariable UUID eventId, @Valid @RequestBody UpdateEventRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Event updated successfully",
                 eventService.updateEvent(eventId, request)));
     }

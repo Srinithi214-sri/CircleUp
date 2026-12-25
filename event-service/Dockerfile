@@ -12,10 +12,13 @@ FROM eclipse-temurin:21-jre
 
 WORKDIR /app
 
-RUN useradd --system --create-home --uid 10001 appuser
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --create-home --uid 10001 appuser
 COPY --from=build /app/target/event-service-0.0.1-SNAPSHOT.jar /app/app.jar
 
 USER appuser
-EXPOSE 8083
+EXPOSE 8083 9093
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

@@ -22,18 +22,25 @@ public class JwtUtil {
     @Value("${jwt.expiration}")
     private long expiration;
 
+    public long getExpirationSeconds() {
+        return expiration / 1000L;
+    }
+
 
     public String generateToken(UserDetails userDetails) {
-        JwtBuilder token = Jwts.builder()
+                JwtBuilder token = Jwts.builder()
                 .subject(userDetails.getUsername())
                 .claim("role", userDetails.getAuthorities().stream()
                         .findFirst()
-                        .orElseThrow()
-                        .getAuthority()
-                        .replaceFirst("^ROLE_", ""))
+                        .map(GrantedAuthority::getAuthority)
+                        .map(role -> role.replaceFirst("^ROLE_", ""))
+                        .orElse("MEMBER"))
                 .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + expiration));
+                .expiration(new Date(System.currentTimeMillis() + expiration))
+                .signWith(privateKey, Jwts.SIG.RS256);
 
+        // The other services use this id to know who is making the request,
+        // and the name to show them to other people.
         if (userDetails instanceof CustomerUserDetails customerUserDetails) {
             token.claim("userId", customerUserDetails.getId().toString());
             token.claim("name", customerUserDetails.getFullName());
