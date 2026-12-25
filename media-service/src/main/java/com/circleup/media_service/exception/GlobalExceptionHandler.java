@@ -39,6 +39,11 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, message);
     }
 
+    @ExceptionHandler(MediaNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleMediaNotFound(MediaNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
     @ExceptionHandler(AlbumNotFoundException.class)
     public ResponseEntity<Map<String, Object>> handleAlbumNotFound(AlbumNotFoundException ex) {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());
@@ -64,7 +69,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(StorageException.class)
     public ResponseEntity<Map<String, Object>> handleStorage(StorageException ex) {
         log.error("SeaweedFS failure: {}", ex.getMessage(), ex);
-        return error(HttpStatus.BAD_GATEWAY, "The image could not be stored. Please try again.");
+        return error(HttpStatus.BAD_GATEWAY, "Image storage is unavailable. Please try again.");
     }
 
     // group-service could not be asked: fail closed

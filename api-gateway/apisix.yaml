@@ -115,4 +115,16 @@ routes:
       nodes:
         "expense-service:8083": 1
 
+  # media-service does not register with Eureka either. "/api/media/*" also covers the album
+  # endpoints (/api/media/albums/...). No rewrite: the path reaches the service unchanged.
+  - id: media-service
+    uris:
+      - /api/media
+      - /api/media/*
+    plugin_config_id: logged-in
+    upstream:
+      type: roundrobin
+      nodes:
+        "media-service:8085": 1
+
 #END

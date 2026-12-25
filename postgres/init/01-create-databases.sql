@@ -5,3 +5,4 @@ CREATE DATABASE groups_db;
 CREATE DATABASE expenses_db;
 CREATE DATABASE notify_db;
 CREATE DATABASE events_db;
+CREATE DATABASE media_db;
