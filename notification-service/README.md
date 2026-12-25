@@ -173,13 +173,13 @@ The browser receives `{ "type": <type>, "payload": <payload as JSON> }`.
 **Chat message to a group:**
 
 ```
-XADD circleup:realtime-events * type CHAT_MESSAGE target group:2b0c6d2e-0b7e-4a35-9a43-1c5f0e2d7a10 payload '{"messageId":"9d1...","senderId":"a41c...","text":"Who is bringing the snacks?","sentAt":"2026-12-24T10:15:00Z"}'
+XADD circleup:realtime-events MAXLEN ~ 10000 * type CHAT_MESSAGE target group:2b0c6d2e-0b7e-4a35-9a43-1c5f0e2d7a10 payload '{"messageId":"9d1...","senderId":"a41c...","text":"Who is bringing the snacks?","sentAt":"2026-12-24T10:15:00Z"}'
 ```
 
 **Expense notification to one person:**
 
 ```
-XADD circleup:realtime-events * type EXPENSE_ADDED target user:6f1e4b8a-3c2d-4e5f-8a9b-0c1d2e3f4a5b payload '{"expenseId":"77a...","groupId":"2b0c...","description":"Dinner","amount":"1200.00","yourShare":"300.00","paidBy":"a41c..."}'
+XADD circleup:realtime-events MAXLEN ~ 10000 * type EXPENSE_ADDED target user:6f1e4b8a-3c2d-4e5f-8a9b-0c1d2e3f4a5b payload '{"expenseId":"77a...","groupId":"2b0c...","description":"Dinner","amount":"1200.00","yourShare":"300.00","paidBy":"a41c..."}'
 ```
 
 From Spring Boot (spring-boot-starter-data-redis):
@@ -191,12 +191,14 @@ redis.opsForStream().add(StreamRecords.newRecord()
         .ofMap(Map.of(
                 "type", "EXPENSE_ADDED",
                 "target", "user:" + userId,
-                "payload", jsonMapper.writeValueAsString(event))));
+                "payload", jsonMapper.writeValueAsString(event))),
+        XAddOptions.maxlen(10_000).approximateTrimming(true));
 ```
 
 Things to know:
 
 - **Only people connected at that moment get it.** Each instance starts reading from new entries when it boots, and nothing is stored for people who are offline. If something must not be missed (an unread chat message, an expense), save it in your own service too. This service only makes it show up instantly.
+- **Always trim the stream** (`MAXLEN ~ 10000`, as above). A stream only grows, so without this Valkey slowly fills up.
 - **You decide who receives it.** For `group:` targets, membership was checked when the browser subscribed. For `user:` targets, nothing is checked; you're saying "send this to this person".
 - An entry with a missing field, invalid JSON in `payload`, or a bad `target` is skipped with a warning in the log. It doesn't stop later entries.
 - Keep payloads small (ids and a short summary). The browser can fetch the full details over REST.
