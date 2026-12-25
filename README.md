@@ -56,7 +56,7 @@ Only members can see a group: to anyone else it gives `404`. Each member has a r
 | Role | Can |
 |---|---|
 | `MEMBER` | See the group, leave it |
-| `ADMIN` | Edit it, see and renew the invite code, remove members (not other admins) |
+| `ADMIN` | Edit it, invite people, see and renew the invite code, remove members (not other admins) |
 | `OWNER` | Delete it, hand it over, change roles. Every group has exactly one owner, who cannot leave |
 
 | Request | What it does |
@@ -69,11 +69,26 @@ Only members can see a group: to anyone else it gives `404`. Each member has a r
 | `GET /groups/{id}/invite` | The invite code to share |
 | `POST /groups/{id}/invite` | A new invite code; the old one stops working |
 | `POST /groups/join` | Join with `{"inviteCode": "..."}` |
+| `POST /groups/{id}/invites` | Invite one person: `{"email": "..."}` or `{"phone": "+91..."}` (see below) |
+| `GET /groups/{id}/invites` | Invites nobody has used yet |
+| `DELETE /groups/{id}/invites/{inviteId}` | Cancel an invite: its link stops working |
+| `POST /groups/invites/{token}/accept` | Join with a personal invite link |
 | `PATCH /groups/{id}/owner` | Hand the group over: `{"newOwnerId": "..."}` |
 | `PATCH /groups/{id}/members/{userId}` | Change a role: `{"role": "ADMIN"}` or `MEMBER` |
 | `DELETE /groups/{id}/members/{userId}` | Leave (your own id) or remove someone |
 
 A group can have at most 50 members (`circleup.groups.max-members` in the group service's `application.properties`). Each service keeps its own rules like this one.
+
+#### Personal invites
+
+Besides the shared code, the owner and admins can invite one person at a time. Each invite is a link to `<FRONTEND_URL>/invite/<token>` that works once and lasts 7 days. Inviting the same address or number again replaces the old link. The database keeps only a SHA-256 hash of the token, so a copy of `groups_db` cannot be used to join.
+
+| Invite by | Who sends the link | Who can use it |
+|---|---|---|
+| Email | group-service emails it from your Gmail account; the inviter never sees the link | Only the account logged in with that email address |
+| Phone | The answer carries the link; the app opens the inviter's WhatsApp or Messages with it | The first person to open it |
+
+Email invites need a Gmail account in `.env`: `MAIL_USERNAME` (the address) and `MAIL_APP_PASSWORD`, a 16-letter [app password](https://myaccount.google.com/apppasswords), not your normal password (it needs 2-Step Verification turned on). Without them, email invites answer `503` and phone invites and codes still work. When a link can't be used, the error's `reason` says why: `NOT_FOUND` (`404`), `USED` or `EXPIRED` (`410`), or `WRONG_ACCOUNT` (`403`, with `sentTo`, the address it was for, partly hidden).
 
 ### Errors
 

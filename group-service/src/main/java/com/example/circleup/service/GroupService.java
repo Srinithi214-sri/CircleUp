@@ -206,7 +206,8 @@ public class GroupService {
 
     //Finds the group and checks that requesterId has at least the given role in it.
     //Non-members get 404 as everywhere else; members without the role get 403.
-    private Groups findGroupForRole(UUID groupId, UUID requesterId, GroupRole needed, String action) {
+    //Package-private: InviteService uses the same check.
+    Groups findGroupForRole(UUID groupId, UUID requesterId, GroupRole needed, String action) {
         Groups group = getGroupForMember(groupId, requesterId);
         GroupRole role = group.findMember(requesterId).orElseThrow().getRole();
         if (!role.isAtLeast(needed)) {

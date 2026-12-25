@@ -30,6 +30,11 @@ public interface GroupRepository extends JpaRepository<Groups, UUID> {
 
     boolean existsByInviteCode(String inviteCode);
 
+    //Locks the group's row like findByInviteCode, for joining with a personal invite
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from Groups g where g.groupId = :groupId")
+    Optional<Groups> findByIdForUpdate(@Param("groupId") UUID groupId);
+
     //One page of the user's groups, as short summaries (without the member lists).
     //"select new" fills a GroupSummary straight from the query; size(g.members) counts the members in the database.
     @Query(value = """

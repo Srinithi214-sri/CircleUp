@@ -74,6 +74,11 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      # Email invites go out from this Gmail account; left empty, only phone invites and codes work
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD:-}
+      # Where invite links point: the frontend's address
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
     secrets:
       - jwt_public_key
     ports:
