@@ -3,57 +3,125 @@ package com.circleup.location_service.repository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
 import com.circleup.location_service.config.LocationRedisKeys;
 import com.circleup.location_service.model.LiveLocation;
 import com.circleup.location_service.model.LocationSharingSession;
+import com.circleup.location_service.realtime.LocationEvents;
 
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Live-sharing data in the shared Valkey instance. Only touches keys built by
- * {@link LocationRedisKeys}, all under "location:". Values are JSON.
+ * {@link LocationRedisKeys}, all under "location:", plus plain XADDs to the realtime-events stream.
+ * Values are JSON.
+ *
+ * <p>Start, update and stop each run as one Lua script that makes the change and adds the matching
+ * event (see {@link LocationEvents}) to the stream. Valkey runs one script at a time, so:
+ * <ul>
+ * <li>an update can never write a position after a stop removed the session (no leftover position), and</li>
+ * <li>for one session the stream always reads STARTED, then UPDATED..., then STOPPED, on any number of
+ *     Location Service instances.</li>
+ * </ul>
+ * The XADD uses redis.pcall: if only the event fails, the change still succeeds. The stream is never
+ * trimmed here; notification-service owns its retention.
  */
 @Repository
 public class LiveLocationRepository {
 
+    // KEYS: session, stopped marker, group index, stream
+    // ARGV: session JSON, TTL ms, userId, expiresAt ms, type, target, payload
+    private static final RedisScript<Long> START = RedisScript.of("""
+            if not redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then
+              return 0
+            end
+            redis.call('DEL', KEYS[2])
+            redis.call('ZADD', KEYS[3], ARGV[4], ARGV[3])
+            -- the index lives as long as its longest-running member
+            local last = redis.call('ZRANGE', KEYS[3], -1, -1, 'WITHSCORES')
+            redis.call('PEXPIREAT', KEYS[3], math.floor(tonumber(last[2])))
+            redis.pcall('XADD', KEYS[4], '*', 'type', ARGV[5], 'target', ARGV[6], 'payload', ARGV[7])
+            return 1
+            """, Long.class);
+
+    // KEYS: session, live position, publish throttle, stream
+    // ARGV: sessionId, position JSON, throttle ms, type, target, payload
+    private static final RedisScript<Long> UPDATE = RedisScript.of("""
+            local session = redis.call('GET', KEYS[1])
+            if not session or not string.find(session, ARGV[1], 1, true) then
+              return 0
+            end
+            local ttl = redis.call('PTTL', KEYS[1])
+            if ttl <= 0 then
+              return 0
+            end
+            redis.call('SET', KEYS[2], ARGV[2], 'PX', ttl)
+            if redis.call('SET', KEYS[3], '1', 'NX', 'PX', ARGV[3]) then
+              redis.pcall('XADD', KEYS[4], '*', 'type', ARGV[4], 'target', ARGV[5], 'payload', ARGV[6])
+            end
+            return 1
+            """, Long.class);
+
+    // KEYS: session, live position, group index, stopped marker, stream
+    // ARGV: sessionId, userId, type, target, payload
+    private static final RedisScript<Long> STOP = RedisScript.of("""
+            local session = redis.call('GET', KEYS[1])
+            if not session or not string.find(session, ARGV[1], 1, true) then
+              return 0
+            end
+            local ttl = redis.call('PTTL', KEYS[1])
+            redis.call('DEL', KEYS[1], KEYS[2])
+            redis.call('ZREM', KEYS[3], ARGV[2])
+            if ttl > 0 then
+              redis.call('SET', KEYS[4], '1', 'PX', ttl)
+            end
+            redis.pcall('XADD', KEYS[5], '*', 'type', ARGV[3], 'target', ARGV[4], 'payload', ARGV[5])
+            return 1
+            """, Long.class);
+
     private final StringRedisTemplate redis;
     private final JsonMapper json;
+    private final String eventStream;
+    private final Duration updateEventInterval;
 
-    public LiveLocationRepository(StringRedisTemplate redis, JsonMapper json) {
+    public LiveLocationRepository(StringRedisTemplate redis, JsonMapper json,
+                                  @Value("${location.realtime.stream}") String eventStream,
+                                  @Value("${location.realtime.update-event-interval}") Duration updateEventInterval) {
         this.redis = redis;
         this.json = json;
+        this.eventStream = eventStream;
+        this.updateEventInterval = updateEventInterval;
     }
 
     /**
-     * Saves a new session for its user and group, expiring after {@code ttl}, and adds the user to
-     * the group's sharing index. Atomic against duplicates (SET NX): returns false, and changes
-     * nothing, if the user already has a session in that group.
+     * Saves a new session for its user and group, expiring after {@code ttl}, adds the user to the
+     * group's sharing index and publishes LOCATION_SHARING_STARTED. Atomic against duplicates (SET NX):
+     * returns false, and changes and publishes nothing, if the user already has a session in that group.
      */
     public boolean saveNewSession(LocationSharingSession session, Duration ttl) {
         UUID groupId = session.getGroupId();
         UUID userId = session.getUserId();
 
-        Boolean created = redis.opsForValue()
-                .setIfAbsent(LocationRedisKeys.session(groupId, userId), json.writeValueAsString(session), ttl);
-        if (!Boolean.TRUE.equals(created)) {
-            return false;
-        }
-        redis.delete(LocationRedisKeys.stopped(groupId, userId));
-
-        String index = LocationRedisKeys.groupSharing(groupId);
-        redis.opsForZSet().add(index, userId.toString(), session.getExpiresAt().toEpochMilli());
-        expireIndexWithLastMember(index);
-        return true;
+        return run(START,
+                List.of(LocationRedisKeys.session(groupId, userId), LocationRedisKeys.stopped(groupId, userId),
+                        LocationRedisKeys.groupSharing(groupId), eventStream),
+                json.writeValueAsString(session), String.valueOf(ttl.toMillis()), userId.toString(),
+                String.valueOf(session.getExpiresAt().toEpochMilli()),
+                LocationEvents.SHARING_STARTED, LocationEvents.target(groupId),
+                json.writeValueAsString(LocationEvents.SharingStarted.of(session)));
     }
 
     public Optional<LocationSharingSession> findSession(UUID groupId, UUID userId) {
@@ -66,12 +134,24 @@ public class LiveLocationRepository {
         return Boolean.TRUE.equals(redis.hasKey(LocationRedisKeys.stopped(groupId, userId)));
     }
 
-    /** Overwrites the user's latest position; {@code ttl} is what is left of the session. */
-    public void saveLiveLocation(LiveLocation location, Duration ttl) {
-        redis.opsForValue().set(
-                LocationRedisKeys.liveLocation(location.getGroupId(), location.getUserId()),
-                json.writeValueAsString(location),
-                ttl);
+    /**
+     * Overwrites the user's latest position, for the time the session has left, but only while that
+     * same session still exists. Publishes LIVE_LOCATION_UPDATED at most once per
+     * {@code location.realtime.update-event-interval} per session; the position is saved every time.
+     *
+     * @return false if the session was stopped, expired or replaced: nothing was written or published
+     */
+    public boolean saveLiveLocation(LocationSharingSession session, LiveLocation location) {
+        UUID groupId = session.getGroupId();
+        UUID userId = session.getUserId();
+
+        return run(UPDATE,
+                List.of(LocationRedisKeys.session(groupId, userId), LocationRedisKeys.liveLocation(groupId, userId),
+                        LocationRedisKeys.publishThrottle(session.getSessionId()), eventStream),
+                session.getSessionId().toString(), json.writeValueAsString(location),
+                String.valueOf(updateEventInterval.toMillis()),
+                LocationEvents.LOCATION_UPDATED, LocationEvents.target(groupId),
+                json.writeValueAsString(LocationEvents.LocationUpdated.of(session, location)));
     }
 
     public Optional<LiveLocation> findLiveLocation(UUID groupId, UUID userId) {
@@ -80,32 +160,46 @@ public class LiveLocationRepository {
     }
 
     /**
-     * Ends sharing: removes the session, the latest position and the index entry. Leaves a
-     * "stopped" marker until the session would have expired ({@code remaining}), so later updates
-     * can be told apart from a session that never existed.
+     * Ends sharing: removes the session, the latest position and the index entry, and publishes
+     * LOCATION_SHARING_STOPPED. Leaves a "stopped" marker until the session would have expired, so
+     * later updates can be told apart from a session that never existed.
+     *
+     * @return false if that session no longer exists (already stopped, expired or replaced)
      */
-    public void removeSharing(UUID groupId, UUID userId, Duration remaining) {
-        redis.delete(List.of(
-                LocationRedisKeys.session(groupId, userId),
-                LocationRedisKeys.liveLocation(groupId, userId)));
-        redis.opsForZSet().remove(LocationRedisKeys.groupSharing(groupId), userId.toString());
+    public boolean removeSharing(LocationSharingSession session) {
+        UUID groupId = session.getGroupId();
+        UUID userId = session.getUserId();
 
-        if (remaining.isPositive()) {
-            redis.opsForValue().set(LocationRedisKeys.stopped(groupId, userId), "1", remaining);
-        }
+        return run(STOP,
+                List.of(LocationRedisKeys.session(groupId, userId), LocationRedisKeys.liveLocation(groupId, userId),
+                        LocationRedisKeys.groupSharing(groupId), LocationRedisKeys.stopped(groupId, userId),
+                        eventStream),
+                session.getSessionId().toString(), userId.toString(),
+                LocationEvents.SHARING_STOPPED, LocationEvents.target(groupId),
+                json.writeValueAsString(LocationEvents.SharingStopped.of(session)));
     }
 
     /**
-     * Users whose session in the group has not expired at {@code now}. Entries that have expired are
-     * removed from the index first (Valkey cannot expire single members of a sorted set).
+     * Users whose session in the group has not expired at {@code now}, with when it expires, soonest
+     * first. Entries that have expired are removed from the index first (Valkey cannot expire single
+     * members of a sorted set).
      */
-    public List<UUID> findActiveMemberIds(UUID groupId, Instant now) {
+    public Map<UUID, Instant> findActiveSessionExpiries(UUID groupId, Instant now) {
         String index = LocationRedisKeys.groupSharing(groupId);
         double nowMillis = now.toEpochMilli();
 
         redis.opsForZSet().removeRangeByScore(index, 0, nowMillis);
-        Set<String> members = redis.opsForZSet().rangeByScore(index, nowMillis, Double.MAX_VALUE);
-        return members == null ? List.of() : members.stream().map(UUID::fromString).toList();
+        Set<TypedTuple<String>> members = redis.opsForZSet().rangeByScoreWithScores(index, nowMillis, Double.MAX_VALUE);
+
+        Map<UUID, Instant> expiries = new LinkedHashMap<>();
+        if (members != null) {
+            for (TypedTuple<String> member : members) {
+                if (member.getValue() != null && member.getScore() != null) {
+                    expiries.put(UUID.fromString(member.getValue()), Instant.ofEpochMilli(member.getScore().longValue()));
+                }
+            }
+        }
+        return expiries;
     }
 
     /** The latest positions of these users in the group; users with no position yet are left out. */
@@ -124,14 +218,7 @@ public class LiveLocationRepository {
                 .toList();
     }
 
-    // The index lives as long as its longest-running member, so an abandoned group leaves nothing behind
-    private void expireIndexWithLastMember(String index) {
-        Set<TypedTuple<String>> last = redis.opsForZSet().reverseRangeWithScores(index, 0, 0);
-        if (last != null && !last.isEmpty()) {
-            Double expiresAtMillis = last.iterator().next().getScore();
-            if (expiresAtMillis != null) {
-                redis.expireAt(index, Instant.ofEpochMilli(expiresAtMillis.longValue()));
-            }
-        }
+    private boolean run(RedisScript<Long> script, List<String> keys, Object... args) {
+        return Long.valueOf(1).equals(redis.execute(script, keys, args));
     }
 }

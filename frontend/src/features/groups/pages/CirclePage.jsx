@@ -1,5 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { getGroupExpenses } from '../../expenses/api.js';
+import LocationMap from '../../locations/LocationMap.jsx';
+import LocationPins from '../../locations/LocationPins.jsx';
+import LocationSharing from '../../locations/LocationSharing.jsx';
+import { useGroupLocations } from '../../locations/useGroupLocations.js';
+import { useGroupPins } from '../../locations/useGroupPins.js';
 import GroupChatPanel from '../../chat/components/GroupChatPanel.jsx';
 import { getCircle, getInviteCode } from '../api.js';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
@@ -19,17 +25,22 @@ export default function CircleRoute() {
 
 function CirclePage({ groupId }) {
   const navigate = useNavigate();
+
   const base = `/groups/${groupId}`;
+
   const {
     session,
     myId,
     reloadCircles,
     inviteOpen,
     closeInvite,
+    subscribeGroup,
+    liveStatus,
     chatSocket,
     chatStatus,
     notifications,
   } = useOutletContext();
+
   const [membersOpen, setMembersOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -45,6 +56,32 @@ function CirclePage({ groupId }) {
     [canSeeCode, session.token, groupId],
   );
   const code = useLoad(loadCode);
+
+  const loadExpenses = useCallback(
+    () => getGroupExpenses(session.token, groupId, { page: 0, size: RECENT_EXPENSES }),
+    [session.token, groupId],
+  );
+  const expenses = useLoad(loadExpenses);
+
+  const live = useGroupLocations(groupId, session.token, subscribeGroup, liveStatus);
+  const members = circle.data?.members;
+  const memberNames = useMemo(() => new Map(members?.map((m) => [lower(m.userId), m.name])), [members]);
+  const mapLocations = useMemo(
+    () =>
+      live.locations.map(({ userId, latitude, longitude }) => ({
+        userId,
+        name: memberNames.get(lower(userId)) ?? 'Member',
+        latitude,
+        longitude,
+      })),
+    [live.locations, memberNames],
+  );
+  const pins = useGroupPins(groupId, session.token);
+  const mapPins = useMemo(
+    () => pins.pins.map((pin) => ({ ...pin, name: memberNames.get(lower(pin.userId)) ?? 'Member' })),
+    [pins.pins, memberNames],
+  );
+  const myLiveLocation = live.locations.find((l) => lower(l.userId) === myId);
 
   const changed = useCallback(() => {
     circle.reload();
@@ -112,6 +149,39 @@ function CirclePage({ groupId }) {
         </div>
       </header>
 
+      <section className="circle-locations" aria-labelledby="circle-locations-title">
+        <div className="circle-locations__header">
+          <h2 id="circle-locations-title" className="circle-locations__title">Live locations</h2>
+          {liveStatus === 'offline' && <span className="circle-locations__status">Reconnecting…</span>}
+        </div>
+        <LocationSharing groupId={groupId} token={session.token} myLiveLocation={myLiveLocation} />
+        <LocationPins groupId={groupId} token={session.token} pins={pins} />
+        {live.error && (
+          <div className="banner banner--error circle-locations__error" role="alert">
+            <p>{describeError(live.error, { 403: CIRCLE_GONE })}</p>
+            <button type="button" className="button button--small" onClick={live.refresh}>Try again</button>
+          </div>
+        )}
+        <LocationMap
+          locations={mapLocations}
+          pins={mapPins}
+          emptyText={live.loading && mapLocations.length === 0 ? 'Loading locations…' : undefined}
+        />
+      </section>
+
+      <Thread circle={data} expenses={expenses} myId={myId} base={base} />
+
+      {/* The design's composer: actions, not a text box. Chat will have its own screen. */}
+      <footer className="composer">
+        <span className="composer__label">Add to this circle</span>
+        <button type="button" className="composer__button composer__button--filled" disabled aria-describedby="composer-soon">
+          Plan an event
+          <span className="soon-tag soon-tag--light">Soon</span>
+        </button>
+        <Link className="composer__button" to={`${base}/expenses/new`}>Add an expense</Link>
+        <Link className="composer__button" to={`${base}/expenses/settle`}>Settle up</Link>
+        <span id="composer-soon" className="sr-only">Events are coming soon.</span>
+      </footer>
       <GroupChatPanel
         groupId={groupId}
         members={data.members}
