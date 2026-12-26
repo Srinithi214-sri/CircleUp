@@ -33,7 +33,7 @@ The dashboard is concept A, "Card thread", from the design canvas. The app says 
 | Address | What you see | Calls |
 | --- | --- | --- |
 | `/dashboard` | Your circles in the blue sidebar; on a wide screen the first one opens | `GET /groups` |
-| `/groups/:groupId` | The circle: header with the invite code, a thread of what happened, and "Add to this circle" | `GET /groups/{id}`, `GET /groups/{id}/invite` (owner and admins), `GET /api/expenses/group/{id}` |
+| `/groups/:groupId` | The circle: header with the invite code, your balance, a thread of what happened, and "Add to this circle" | `GET /groups/{id}`, `GET /groups/{id}/invite` (owner and admins), `GET /api/expenses/group/{id}`, `GET /api/expenses/group/{id}/debts` |
 | `/join/:code` | Joins straight away, then opens the circle. Logged out? Log in first, then it carries on | `POST /groups/join` |
 
 What works, and who can do it (group-service enforces the same rules):
@@ -49,6 +49,8 @@ What works, and who can do it (group-service enforces the same rules):
 | Remove someone | Members, then `…` | owner (anyone), admins (members only) |
 | Leave | Members, then `…` next to you | everyone but the owner |
 | Delete the circle | Members, then Circle settings | owner |
+
+Above the thread, a blue card sums up where you stand: "In this circle you get back ₹1,500" or "you owe ₹1,200", and who it's with (up to three people). It adds up the simplified debts, so the total matches the Balances tab; only payments marked as paid count. Its button opens Balances, or Settle up when you owe. Once you're settled it becomes a one-line note, and it's hidden until the circle has an expense (`components/BalanceCard.jsx`).
 
 The thread shows who started the circle, who joined, and the 30 latest expenses (from expense-service). "Add an expense" and "Settle up" open the expense screens; their "Back to circle" link returns here.
 
