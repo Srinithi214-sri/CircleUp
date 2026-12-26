@@ -38,6 +38,14 @@ class CallControllerTest {
     @MockitoBean
     private GroupMembershipClient groups;
 
+    // Would need Valkey
+    @MockitoBean
+    private CallEvents events;
+
+    // Would need LiveKit
+    @MockitoBean
+    private LiveKitRooms rooms;
+
     @DynamicPropertySource
     static void publicKey(DynamicPropertyRegistry registry) {
         TestJwt.registerPublicKey(registry);

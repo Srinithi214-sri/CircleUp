@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.circleup.dto.CreateInviteRequest;
 import com.example.circleup.dto.InviteResponse;
+import com.example.circleup.events.MemberAddedEvent;
 import com.example.circleup.exception.GroupFullException;
 import com.example.circleup.exception.InviteLinkException;
 import com.example.circleup.exception.InviteNotSentException;
@@ -55,6 +57,7 @@ public class InviteService {
     private final GroupInviteRepository inviteRepository;
     private final InviteMailer mailer;
     private final TransactionTemplate transaction;
+    private final ApplicationEventPublisher events;
     private final String frontendUrl;
     private final int maxMembers;
 
@@ -63,6 +66,7 @@ public class InviteService {
                          GroupInviteRepository inviteRepository,
                          InviteMailer mailer,
                          PlatformTransactionManager transactionManager,
+                         ApplicationEventPublisher events,
                          @Value("${circleup.invites.frontend-url}") String frontendUrl,
                          @Value("${circleup.groups.max-members}") int maxMembers) {
         this.groupService = groupService;
@@ -70,6 +74,7 @@ public class InviteService {
         this.inviteRepository = inviteRepository;
         this.mailer = mailer;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.events = events;
         this.frontendUrl = frontendUrl.replaceAll("/+$", "");
         this.maxMembers = maxMembers;
     }
@@ -170,6 +175,7 @@ public class InviteService {
                 throw new GroupFullException(group.getGroupId(), maxMembers);
             }
             group.addMember(userId, name, GroupRole.MEMBER);
+            events.publishEvent(new MemberAddedEvent(group.getGroupId(), userId, name));
         }
         invite.accept(userId, now);
         return group;

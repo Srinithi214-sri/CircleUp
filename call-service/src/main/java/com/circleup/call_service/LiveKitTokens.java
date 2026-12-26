@@ -47,14 +47,27 @@ public class LiveKitTokens {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Calls aren't set up yet: LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are needed in .env");
         }
+        return sign(userId.toString(), name, Map.of("roomJoin", true, "room", room(groupId)));
+    }
+
+    /** For this service itself: lets it ask LiveKit who is in the circle's room. */
+    public String createForServer(UUID groupId) {
+        return sign("call-service", "call-service", Map.of("roomAdmin", true, "room", room(groupId)));
+    }
+
+    public static String room(UUID groupId) {
+        return "circle-" + groupId;
+    }
+
+    private String sign(String subject, String name, Map<String, Object> video) {
         Instant now = Instant.now();
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .issuer(apiKey)
-                .subject(userId.toString())
+                .subject(subject)
                 .claim("name", name)
                 .notBeforeTime(Date.from(now.minusSeconds(10)))
                 .expirationTime(Date.from(now.plusSeconds(VALID_SECONDS)))
-                .claim("video", Map.of("roomJoin", true, "room", "circle-" + groupId))
+                .claim("video", video)
                 .build();
         try {
             SignedJWT token = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);

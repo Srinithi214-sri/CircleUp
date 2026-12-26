@@ -4,6 +4,7 @@ import { readSession, rememberDestination } from './auth.js';
 import AuthLayout from './components/AuthLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
+import IncomingCall from './features/calls/IncomingCall.jsx';
 import ExpensesRoutes from './features/expenses/ExpensesRoutes.jsx';
 import GroupsLayout from './features/groups/GroupsLayout.jsx';
 import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
@@ -48,9 +49,12 @@ export default function App() {
       </Route>
       <Route element={<RequireSession />}>
         {/* Unified Groups + Chat experience: chat opens directly inside each group. */}
-        <Route element={<GroupsLayout />}>
-          <Route path="/dashboard" element={<NoCirclePage />} />
-          <Route path="/groups/:groupId" element={<CircleRoute />} />
+        <Route element={<IncomingCall />}>
+          <Route element={<GroupsLayout />}>
+            <Route path="/dashboard" element={<NoCirclePage />} />
+            <Route path="/groups/:groupId" element={<CircleRoute />} />
+          </Route>
+          <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
         </Route>
         <Route path="/chat" element={<Navigate to="/dashboard" replace />} />
         <Route path="/chat/:groupId" element={<ChatGroupRedirect />} />
@@ -58,7 +62,6 @@ export default function App() {
         {/* A personal invite link from an email or a phone message */}
         <Route path="/invite/:token" element={<InvitePage />} />
         <Route path="/groups/:groupId/call" element={<Suspense fallback={null}><CallPage /></Suspense>} />
-        <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
       </Route>
       <Route path="*" element={<Navigate to={readSession() ? '/dashboard' : '/login'} replace />} />
     </Routes>

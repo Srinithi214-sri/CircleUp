@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-// Each circle has one call room. The first person to join starts the call; it ends when everyone leaves.
+// Each circle has one call room. The first person to join starts the call; it ends when everyone leaves
+// (see Calls).
 // The voice and video go between the browsers and LiveKit, never through this service.
 @RestController
 public class CallController {
@@ -20,10 +21,12 @@ public class CallController {
 
     private final GroupMembershipClient groups;
     private final LiveKitTokens liveKitTokens;
+    private final Calls calls;
 
-    public CallController(GroupMembershipClient groups, LiveKitTokens liveKitTokens) {
+    public CallController(GroupMembershipClient groups, LiveKitTokens liveKitTokens, Calls calls) {
         this.groups = groups;
         this.liveKitTokens = liveKitTokens;
+        this.calls = calls;
     }
 
     /** What the browser needs to join the circle's call. Members of the circle only. */
@@ -34,7 +37,11 @@ public class CallController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only members of this circle can join its call");
         }
         String name = jwt.getClaimAsString("name");
-        return new JoinResponse(liveKitTokens.url(),
-                liveKitTokens.create(groupId, userId, name == null ? "Member" : name));
+        if (name == null || name.isBlank()) {
+            name = "Member";
+        }
+        String token = liveKitTokens.create(groupId, userId, name);
+        calls.joining(groupId, userId, name, jwt.getTokenValue());
+        return new JoinResponse(liveKitTokens.url(), token);
     }
 }

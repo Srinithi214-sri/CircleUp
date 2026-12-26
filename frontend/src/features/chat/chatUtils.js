@@ -110,6 +110,9 @@ export function latestPreviewText(lastMessage, myId) {
     const title = lastMessage.metadata?.title || lastMessage.content || 'Expense';
     return `Expense: ${title}`;
   }
+  if (lastMessage.messageType === 'SYSTEM') {
+    return lastMessage.content || '';
+  }
   if (lastMessage.messageType === 'SETTLEMENT_ACTIVITY') {
     return lastMessage.content || 'Settlement recorded';
   }

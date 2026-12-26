@@ -1,5 +1,6 @@
 package com.circleup.call_service;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -9,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.circleup.grpc.GetMembersRequest;
 import com.example.circleup.grpc.GroupMembershipGrpc;
 import com.example.circleup.grpc.IsMemberRequest;
 
@@ -23,6 +25,14 @@ public class GroupMembershipClient {
 
     public GroupMembershipClient(GroupMembershipGrpc.GroupMembershipBlockingStub groups) {
         this.groups = groups;
+    }
+
+    public List<UUID> members(UUID groupId, String bearerToken) {
+        return groups
+                .withInterceptors(new BearerTokenAuthenticationInterceptor(bearerToken))
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .getMembers(GetMembersRequest.newBuilder().setGroupId(groupId.toString()).build())
+                .getUserIdsList().stream().map(UUID::fromString).toList();
     }
 
     public boolean isMember(UUID groupId, UUID userId, String bearerToken) {

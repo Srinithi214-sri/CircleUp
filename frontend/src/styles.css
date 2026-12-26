@@ -293,6 +293,13 @@ a:hover {
     box-shadow 0.15s;
 }
 
+textarea.field__input {
+  height: auto;
+  min-height: 5rem;
+  padding: 0.7rem 0.95rem;
+  resize: vertical;
+}
+
 .field__input::placeholder {
   color: var(--muted);
 }

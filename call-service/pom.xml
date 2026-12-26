@@ -35,6 +35,12 @@
 			<artifactId>spring-boot-starter-grpc-client</artifactId>
 		</dependency>
 
+		<!-- Valkey: tells notification-service (ringing) and chat-service (lines in the chat) about calls -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-redis</artifactId>
+		</dependency>
+
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>

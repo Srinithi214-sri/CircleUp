@@ -1,0 +1,50 @@
+package com.circleup.call_service;
+
+import java.util.Map;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.connection.RedisStreamCommands.XAddOptions;
+import org.springframework.data.redis.connection.stream.StreamRecords;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Component;
+
+import tools.jackson.databind.json.JsonMapper;
+
+// Tells the other services about calls, through Valkey streams. A call works without them, so if Valkey is
+// down it only means no ringing and no line in the chat.
+@Component
+public class CallEvents {
+
+    private static final Logger log = LoggerFactory.getLogger(CallEvents.class);
+    private static final XAddOptions KEEP_NEWEST = XAddOptions.maxlen(10_000).approximateTrimming(true);
+
+    private final StringRedisTemplate redis;
+    private final JsonMapper json;
+
+    public CallEvents(StringRedisTemplate redis, JsonMapper json) {
+        this.redis = redis;
+        this.json = json;
+    }
+
+    /** Sent by notification-service to every page this person has open. See "Publishing an update" in its README. */
+    public void toUser(UUID userId, String type, Map<String, String> payload) {
+        publish("circleup:realtime-events",
+                Map.of("type", type, "target", "user:" + userId, "payload", json.writeValueAsString(payload)));
+    }
+
+    /** CALL_STARTED or CALL_ENDED: chat-service writes it as a line in the circle's chat. */
+    public void toCircle(UUID groupId, String type, UUID startedBy, String startedByName) {
+        publish("circleup:group-events", Map.of("type", type, "groupId", groupId.toString(),
+                "userId", startedBy.toString(), "name", startedByName));
+    }
+
+    private void publish(String stream, Map<String, String> fields) {
+        try {
+            redis.opsForStream().add(StreamRecords.string(fields).withStreamKey(stream), KEEP_NEWEST);
+        } catch (RuntimeException e) {
+            log.error("Could not publish {} to {}", fields.get("type"), stream, e);
+        }
+    }
+}

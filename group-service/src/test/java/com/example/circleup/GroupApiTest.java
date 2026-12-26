@@ -5,9 +5,11 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -153,15 +155,18 @@ class GroupApiTest extends IntegrationTest {
 
 		mockMvc.perform(as(owner, delete("/groups/" + id + "/members/" + owner)))
 				.andExpect(status().isConflict());
-		//A refused removal tells nobody
-		verify(eventBus, never()).publish(any(), anyMap());
+		//Joining is told to the other services; the refused removal is not
+		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+				argThat(event -> "MEMBER_ADDED".equals(event.get("type")) && member.toString().equals(event.get("userId"))));
+		verifyNoMoreInteractions(eventBus);
 
 		mockMvc.perform(as(member, delete("/groups/" + id + "/members/" + member)))
 				.andExpect(status().isNoContent());
 		mockMvc.perform(as(member, get("/groups/" + id))).andExpect(status().isNotFound());
 		//The other services are told, so the member's open pages can drop the group
 		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
-				eq(Map.of("type", "MEMBER_REMOVED", "groupId", id, "userId", member.toString())));
+				argThat(event -> "MEMBER_REMOVED".equals(event.get("type")) && id.equals(event.get("groupId"))
+						&& member.toString().equals(event.get("userId")) && event.get("removedBy").isEmpty()));
 		mockMvc.perform(as(member, delete("/groups/" + id + "/members/" + member)))
 				.andExpect(status().isNotFound());
 	}
@@ -182,7 +187,8 @@ class GroupApiTest extends IntegrationTest {
 		mockMvc.perform(as(admin, delete("/groups/" + id + "/members/" + other)))
 				.andExpect(status().isNoContent());
 		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
-				eq(Map.of("type", "MEMBER_REMOVED", "groupId", id, "userId", other.toString())));
+				argThat(event -> "MEMBER_REMOVED".equals(event.get("type")) && id.equals(event.get("groupId"))
+						&& other.toString().equals(event.get("userId")) && !event.get("removedBy").isEmpty()));
 		mockMvc.perform(as(admin, delete("/groups/" + id + "/members/" + owner)))
 				.andExpect(status().isConflict());
 
@@ -215,7 +221,7 @@ class GroupApiTest extends IntegrationTest {
 				.andExpect(jsonPath(roleOf(owner)).value(contains("MEMBER")));
 
 		mockMvc.perform(as(owner, delete("/groups/" + id))).andExpect(status().isForbidden());
-		verify(eventBus, never()).publish(any(), anyMap());
+		verify(eventBus, never()).publish(any(), argThat(event -> "GROUP_DELETED".equals(event.get("type"))));
 
 		mockMvc.perform(as(member, delete("/groups/" + id))).andExpect(status().isNoContent());
 		mockMvc.perform(as(member, get("/groups/" + id))).andExpect(status().isNotFound());

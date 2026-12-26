@@ -298,6 +298,7 @@ services:
     environment:
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      SPRING_DATA_REDIS_HOST: valkey
       LIVEKIT_URL: ${LIVEKIT_URL:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
@@ -307,6 +308,8 @@ services:
     ports:
       - "8089:8088"
     depends_on:
+      valkey:
+        condition: service_started
       group-service:
         condition: service_started
     networks:
