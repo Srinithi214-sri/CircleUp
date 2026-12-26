@@ -309,6 +309,12 @@ services:
       valkey:
         condition: service_healthy
       # "started", not "healthy": group-service has no healthcheck
+      group-service:
+        condition: service_started
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
   # Lets circle members into their circle's voice/video call. LiveKit carries the call itself.
   call-service:
     build: ./call-service

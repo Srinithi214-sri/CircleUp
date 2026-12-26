@@ -87,3 +87,18 @@ export const SettleIcon = (p) => (
     <path d="M7 7h11l-3-3M17 17H6l3 3" />
   </svg>
 );
+
+export const ImageIcon = (p) => (
+  <svg {...base} {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="2" />
+    <path d="m21 16-5-5-9 9" />
+  </svg>
+);
+
+export const PinIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11Z" />
+    <circle cx="12" cy="10" r="2.5" />
+  </svg>
+);
