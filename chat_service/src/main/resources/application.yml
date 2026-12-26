@@ -1,0 +1,77 @@
+spring:
+  application:
+    name: chat-service
+  datasource:
+    url: ${CHAT_DATABASE_URL:jdbc:postgresql://localhost:5432/chats_db}
+    username: ${DB_USERNAME:circleup}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      connect-timeout: ${SPRING_DATA_REDIS_CONNECT_TIMEOUT:1s}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:1s}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          public-key-location: file:${JWT_PUBLIC_KEY_PATH}
+  grpc:
+    server:
+      port: ${CHAT_SERVICE_GRPC_PORT:9092}
+    client:
+      channel:
+        groups:
+          target: static://${GROUP_SERVICE_GRPC_HOST:localhost}:${GROUP_SERVICE_GRPC_PORT:9090}
+        events:
+          target: static://${EVENT_SERVICE_GRPC_HOST:localhost}:${EVENT_SERVICE_GRPC_PORT:9093}
+
+server:
+  port: ${SERVER_PORT:8084}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
+
+circleup:
+  events:
+    enabled: ${CIRCLEUP_EVENTS_ENABLED:true}
+
+chat:
+  grpc:
+    deadline: ${GROUP_SERVICE_GRPC_DEADLINE:2s}
+    internal-token: ${INTERNAL_GRPC_TOKEN:circleup-dev-internal-token}
+  message:
+    max-length: ${CHAT_MESSAGE_MAX_LENGTH:2000}
+  history:
+    default-limit: ${CHAT_HISTORY_DEFAULT_LIMIT:50}
+    max-page-size: ${CHAT_HISTORY_MAX_PAGE_SIZE:100}
+  cache:
+    enabled: ${CHAT_CACHE_ENABLED:true}
+    membership-ttl: ${CHAT_CACHE_MEMBERSHIP_TTL:5m}
+    members-ttl: ${CHAT_CACHE_MEMBERS_TTL:5m}
+    username-ttl: ${CHAT_CACHE_USERNAME_TTL:15m}
+    recent-messages-ttl: ${CHAT_CACHE_RECENT_MESSAGES_TTL:5m}
+    recent-messages-limit: ${CHAT_CACHE_RECENT_MESSAGES_LIMIT:50}
+    poll-details-ttl: ${CHAT_CACHE_POLL_DETAILS_TTL:10m}
+    poll-counts-ttl: ${CHAT_CACHE_POLL_COUNTS_TTL:1m}
+  websocket:
+    allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8084,http://localhost:8085,http://localhost:9080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

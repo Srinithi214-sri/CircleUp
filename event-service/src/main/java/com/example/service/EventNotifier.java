@@ -4,6 +4,7 @@ import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
 import com.example.circleup.grpc.SendNotificationRequest;
 import com.example.entity.Event;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.UUID;
@@ -27,7 +28,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @ImportGrpcClients(target = "notifications", types = NotificationSenderGrpc.NotificationSenderBlockingStub.class)
 public class EventNotifier {
     private static final Logger log = LoggerFactory.getLogger(EventNotifier.class);
-    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH);
+    private static final DateTimeFormatter WHEN =
+            DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneOffset.UTC);
 
     private final NotificationSenderGrpc.NotificationSenderBlockingStub notifications;
 

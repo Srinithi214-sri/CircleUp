@@ -17,7 +17,7 @@ import jakarta.servlet.DispatcherType;
 
 //Every REST request needs "Authorization: Bearer <token>", with a token from authentication-service's /users/login.
 //Spring Boot applies the same token check to gRPC calls by itself.
-//The WebSocket at /ws is the exception, see below.
+//The WebSocket at /notification/ws is the exception, see below.
 @Configuration
 @EnableWebSecurity
 public class SecurityConfiguration {
@@ -33,7 +33,7 @@ public class SecurityConfiguration {
                         //Browsers cannot add an Authorization header when they open a WebSocket, so the
                         //handshake is let through here, and realtime/security/StompAuthInterceptor checks
                         //the same token in the first STOMP frame (CONNECT) instead.
-                        .requestMatchers("/ws").permitAll()
+                        .requestMatchers("/notification/ws").permitAll()
                         //For Docker's healthcheck; it says only UP or DOWN
                         .requestMatchers("/actuator/health/**").permitAll()
                         .anyRequest().authenticated())

@@ -38,6 +38,21 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    container_name: circleup-seaweedfs
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8333:8333"
+    environment:
+      AWS_ACCESS_KEY_ID: ${SEAWEEDFS_ACCESS_KEY:?Set SEAWEEDFS_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:?Set SEAWEEDFS_SECRET_KEY in .env}
+      S3_BUCKET: ${SEAWEEDFS_BUCKET:-circleup-images}
+    volumes:
+      - seaweedfs-data:/data
+    networks:
+      - circleup-network
+
   eureka-server:
     extends:
       file: ServiceRegistry/docker-compose.yaml
@@ -150,7 +165,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      # "started", not "healthy": group-service has no healthcheck
+      
       group-service:
         condition: service_started
     networks:
@@ -166,11 +181,19 @@ services:
       SPRING_DATA_REDIS_HOST: valkey
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
-      # New and cancelled events notify the circle over gRPC; if notification-service is down, events still save
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090      # Notification Service integration
       NOTIFICATION_SERVICE_GRPC_TARGET: static://notification-service:9091
+
+      # Event ↔ Chat gRPC integration
+      EVENT_SERVICE_GRPC_PORT: 9093
+      CHAT_SERVICE_GRPC_HOST: chat-service
+      CHAT_SERVICE_GRPC_PORT: 9092
+      INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
+
     secrets:
       - jwt_public_key
+    # Host 8084 maps to container 8083 to avoid clashing with expense-service (8083).
+    # Internal gRPC port 9093 is intentionally NOT published to the host.
     ports:
       - "8084:8083"
     depends_on:
@@ -182,6 +205,87 @@ services:
         condition: service_started
       group-service:
         condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8083/actuator/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  chat-service:
+    build:
+      context: ./chat_service
+      dockerfile: Dockerfile
+    container_name: circleup-chat-service
+    ports:
+      - "8085:8084"
+    environment:
+      SERVER_PORT: 8084
+      CHAT_DATABASE_URL: jdbc:postgresql://postgres:5432/chats_db
+      SPRING_DATA_REDIS_HOST: valkey
+      DB_USERNAME: circleup
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      GROUP_SERVICE_GRPC_HOST: group-service
+      GROUP_SERVICE_GRPC_PORT: 9090
+      GROUP_SERVICE_GRPC_DEADLINE: 2s
+      EVENT_SERVICE_GRPC_HOST: event-service
+      EVENT_SERVICE_GRPC_PORT: 9093
+      INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
+      WEBSOCKET_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085
+    secrets:
+      - jwt_public_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+      valkey:
+        condition: service_started
+      group-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8084/actuator/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  # Stores images in SeaweedFS (metadata in media_db), checks group membership over gRPC
+  media-service:
+    build: ./media-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/media_db
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      SEAWEEDFS_ENDPOINT: http://seaweedfs:8333
+      SEAWEEDFS_ACCESS_KEY: ${SEAWEEDFS_ACCESS_KEY}
+      SEAWEEDFS_SECRET_KEY: ${SEAWEEDFS_SECRET_KEY}
+      SEAWEEDFS_BUCKET: ${SEAWEEDFS_BUCKET:-circleup-images}
+    secrets:
+      - jwt_public_key
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # "started", not "healthy": these two have no healthcheck
+      seaweedfs:
+        condition: service_started
+      group-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
     networks:
       - circleup-network
     restart: unless-stopped
@@ -202,6 +306,8 @@ secrets:
 volumes:
   postgres-data:
   valkey-data:
+  seaweedfs-data:
+  
 
 networks:
   circleup-network:

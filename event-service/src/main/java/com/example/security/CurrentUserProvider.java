@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +27,19 @@ public class CurrentUserProvider {
         } catch (IllegalArgumentException exception) {
             throw new InvalidUserIdentityException("JWT user ID claim is not a UUID");
         }
+    }
+
+    public String currentDisplayName() {
+        Jwt jwt = currentJwt().getToken();
+        String name = jwt.getClaimAsString("name");
+        if (name != null && !name.isBlank()) {
+            return name.trim();
+        }
+        String subject = jwt.getSubject();
+        if (subject != null && !subject.isBlank()) {
+            return subject.trim();
+        }
+        return "";
     }
 
     public String currentToken() {
