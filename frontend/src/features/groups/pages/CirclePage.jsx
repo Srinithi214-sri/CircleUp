@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { getGroupExpenses } from '../../expenses/api.js';
 import { getCircle, getInviteCode } from '../api.js';
+import BalanceCard from '../components/BalanceCard.jsx';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
 import { ChevronLeftIcon, PeopleIcon } from '../components/Icons.jsx';
 import { InviteDialog, InvitePill } from '../components/InviteCode.jsx';
@@ -109,6 +110,14 @@ function CirclePage({ groupId }) {
           </button>
         </div>
       </header>
+
+      <BalanceCard
+        token={session.token}
+        circle={data}
+        myId={myId}
+        base={base}
+        hasExpenses={(expenses.data?.totalElements ?? 0) > 0}
+      />
 
       <Thread circle={data} expenses={expenses} myId={myId} base={base} />
 

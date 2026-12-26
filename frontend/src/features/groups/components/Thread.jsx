@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { utcTime } from '../../expenses/format.js';
-import { dayKey, dayLabel, firstName, formatMoney, localDate, lower } from '../format.js';
+import { dayKey, dayLabel, formatMoney, localDate, lower, namesIn } from '../format.js';
 import Avatar from './Avatar.jsx';
 
 /**
@@ -105,16 +105,7 @@ function ExpenseCard({ item, base, nameFor, myId }) {
 }
 
 export default function Thread({ circle, expenses, myId, base }) {
-  const names = new Map(circle.members.map((m) => [lower(m.userId), m.name || 'A member']));
-  // In sentences: "You" for yourself, first names for others. For initials: the full name.
-  const nameFor = (userId, { full = false } = {}) => {
-    const id = lower(userId);
-    const name = names.get(id);
-    // Someone who left: group-service no longer knows their name. The empty name gives a "?" avatar.
-    if (!name) return full ? '' : 'A former member';
-    if (id === myId && !full) return 'You';
-    return full ? name : firstName(name);
-  };
+  const nameFor = namesIn(circle.members, myId);
 
   const days = buildThread(circle, expenses.data?.content, myId);
   const totalExpenses = expenses.data?.totalElements ?? 0;
