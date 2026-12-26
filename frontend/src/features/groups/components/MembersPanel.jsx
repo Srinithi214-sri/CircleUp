@@ -6,36 +6,33 @@ import { useAction } from '../hooks.js';
 import Avatar from './Avatar.jsx';
 import { ConfirmDialog } from './CircleDialogs.jsx';
 import Dialog from './Dialog.jsx';
-import { MoreIcon } from './Icons.jsx';
 
-// Who may do what, the same rules group-service enforces (it refuses anything else with 403):
-//   owner   change roles, hand the circle over, remove anyone, delete the circle; can't leave
-//   admin   edit the circle, renew the code, remove members (not other admins)
+// Who may do what — strictly mirrors group-service authorization (server enforces 403/409):
+//   owner   promote/demote admins, hand over ownership, remove members or admins, edit/delete circle; cannot leave
+//   admin   edit the circle, renew invite code, remove normal members (not admins or owner)
 //   member  leave
 function actionsFor(myRole, member, isMe) {
   if (isMe) return myRole === 'OWNER' ? [] : ['leave'];
-  if (myRole === 'OWNER') return [member.role === 'ADMIN' ? 'makeMember' : 'makeAdmin', 'handOver', 'remove'];
+  if (myRole === 'OWNER') return [member.role === 'ADMIN' ? 'removeAdmin' : 'makeAdmin', 'handOver', 'remove'];
   if (myRole === 'ADMIN' && member.role === 'MEMBER') return ['remove'];
   return [];
 }
 
 const ACTION_LABELS = {
-  makeAdmin: 'Make admin',
-  makeMember: 'Make member',
-  handOver: 'Make owner',
-  remove: 'Remove from circle',
-  leave: 'Leave circle',
+  makeAdmin: 'Make Admin',
+  removeAdmin: 'Remove Admin',
+  handOver: 'Make Owner',
+  remove: 'Remove',
+  leave: 'Leave',
 };
 
 export default function MembersPanel({ open, onClose, token, circle, myId, myRole, onEdit, onChanged, onLeft }) {
-  const [expanded, setExpanded] = useState(null);
   const [confirm, setConfirm] = useState(null); // { type, member }
   const roleAction = useAction();
   const confirmAction = useAction();
 
   async function changeMemberRole(member, role) {
     if (await roleAction.run(() => changeRole(token, circle.groupId, member.userId, role))) {
-      setExpanded(null);
       onChanged();
     }
   }
@@ -50,35 +47,42 @@ export default function MembersPanel({ open, onClose, token, circle, myId, myRol
     const ok = await confirmAction.run(async () => {
       if (type === 'handOver') await handOver(token, circle.groupId, member.userId);
       else if (type === 'delete') await deleteCircle(token, circle.groupId);
-      else await removeMember(token, circle.groupId, member.userId); // remove, or leave (your own id)
+      else if (type === 'removeAdmin') await changeRole(token, circle.groupId, member.userId, 'MEMBER');
+      else await removeMember(token, circle.groupId, member.userId); // remove member/admin or leave
     });
     if (!ok) return;
     setConfirm(null);
-    setExpanded(null);
     if (type === 'leave' || type === 'delete') onLeft(type);
-    else onChanged({ rolesChanged: type === 'handOver' });
+    else onChanged({ rolesChanged: type === 'handOver' || type === 'removeAdmin' });
   }
 
   const member = confirm?.member;
   const name = member?.name || 'this member';
   const confirmText = {
     remove: {
-      title: `Remove ${name}?`,
-      body: <p>They’ll stop seeing this circle. They can come back only with a new invite code.</p>,
-      label: 'Remove',
+      title: `Remove ${name} from this group?`,
+      body: <p>They will lose access to this group and its chat. Historical messages and expenses are preserved.</p>,
+      label: 'Remove Member',
       busy: 'Removing…',
       danger: true,
     },
+    removeAdmin: {
+      title: `Remove Admin role from ${name}?`,
+      body: <p>{name} will stay in the group as a regular member and lose admin permissions.</p>,
+      label: 'Remove Admin',
+      busy: 'Updating…',
+      danger: false,
+    },
     handOver: {
       title: `Make ${name} the owner?`,
-      body: <p>They’ll be able to delete the circle and change everyone’s role. You’ll become a member, so only they can make you an admin again.</p>,
-      label: 'Make owner',
+      body: <p>They’ll be able to delete the circle and change everyone’s role. You’ll become a member.</p>,
+      label: 'Make Owner',
       busy: 'Handing over…',
     },
     leave: {
       title: `Leave ${circle.groupName}?`,
       body: <p>You’ll stop seeing this circle. To come back, you’ll need its invite code again.</p>,
-      label: 'Leave circle',
+      label: 'Leave Circle',
       busy: 'Leaving…',
       danger: true,
     },
@@ -89,7 +93,7 @@ export default function MembersPanel({ open, onClose, token, circle, myId, myRol
           The circle is removed for all {circle.memberCount} members, with its notifications. This can’t be undone.
         </p>
       ),
-      label: 'Delete circle',
+      label: 'Delete Circle',
       busy: 'Deleting…',
       danger: true,
     },
@@ -99,7 +103,6 @@ export default function MembersPanel({ open, onClose, token, circle, myId, myRol
 
   return (
     <>
-      {/* The confirmation opens on top of this panel: browsers stack modal dialogs, newest in front */}
       <Dialog open={open} onClose={onClose} title={`Members · ${circle.memberCount}`} variant="sheet">
         {roleAction.error && (
           <p className="banner banner--error" role="alert">
@@ -111,8 +114,6 @@ export default function MembersPanel({ open, onClose, token, circle, myId, myRol
           {circle.members.map((m) => {
             const isMe = lower(m.userId) === myId;
             const actions = actionsFor(myRole, m, isMe);
-            const rowOpen = expanded === m.userId;
-            const actionsId = `member-actions-${m.userId}`;
             return (
               <li key={m.userId} className="members__row">
                 <div className="members__main">
@@ -124,30 +125,18 @@ export default function MembersPanel({ open, onClose, token, circle, myId, myRol
                     </p>
                     <p className="members__meta">Joined {formatLongDate(new Date(m.joinedAt))}</p>
                   </div>
-                  {m.role !== 'MEMBER' && <span className={`role-chip role-chip--${lower(m.role)}`}>{ROLE_LABELS[m.role]}</span>}
-                  {actions.length > 0 && (
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label={`Options for ${isMe ? 'you' : m.name || 'this member'}`}
-                      aria-expanded={rowOpen}
-                      aria-controls={actionsId}
-                      onClick={() => setExpanded(rowOpen ? null : m.userId)}
-                    >
-                      <MoreIcon />
-                    </button>
-                  )}
+                  <span className={`role-chip role-chip--${lower(m.role)}`}>{ROLE_LABELS[m.role] ?? m.role}</span>
                 </div>
-                {rowOpen && (
-                  <div id={actionsId} className="members__actions">
+                {actions.length > 0 && (
+                  <div className="members__actions">
                     {actions.map((action) =>
-                      action === 'makeAdmin' || action === 'makeMember' ? (
+                      action === 'makeAdmin' ? (
                         <button
                           key={action}
                           type="button"
                           className="pill-button pill-button--outline"
                           disabled={roleAction.busy}
-                          onClick={() => changeMemberRole(m, action === 'makeAdmin' ? 'ADMIN' : 'MEMBER')}
+                          onClick={() => changeMemberRole(m, 'ADMIN')}
                         >
                           {ACTION_LABELS[action]}
                         </button>
@@ -165,7 +154,7 @@ export default function MembersPanel({ open, onClose, token, circle, myId, myRol
                   </div>
                 )}
                 {isMe && myRole === 'OWNER' && (
-                  <p className="members__hint">You own this circle. To leave it, make someone else the owner first.</p>
+                  <p className="members__hint">You own this circle. To leave it, transfer ownership first.</p>
                 )}
               </li>
             );

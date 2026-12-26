@@ -1,5 +1,20 @@
 // Talks to the APISIX gateway. Every service sits behind it, so this is the only address the app needs.
-export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:9080').replace(/\/$/, '');
+import {
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  isJwtShaped,
+  saveTokens,
+} from './tokenStorage.js';
+
+export const API_URL = (import.meta.env?.VITE_API_URL ?? 'http://localhost:9080').replace(/\/$/, '');
+
+const PUBLIC_AUTH_PATHS = new Set([
+  '/users/login',
+  '/users/register',
+  '/users/refresh',
+  '/users/logout',
+]);
 
 export class ApiError extends Error {
   constructor(status, message, fieldErrors = {}) {
@@ -11,10 +26,94 @@ export class ApiError extends Error {
 
 const OFFLINE_MESSAGE = "Can't reach CircleUp. Check that the backend is running, then try again.";
 
-export async function request(path, { method = 'GET', body, token, headers: extraHeaders } = {}) {
+let refreshPromise = null;
+
+function isPublicAuthPath(path) {
+  const pathname = String(path).split('?')[0];
+  return PUBLIC_AUTH_PATHS.has(pathname);
+}
+
+function hasAuthorizationHeader(headers) {
+  return Object.keys(headers).some((key) => key.toLowerCase() === 'authorization');
+}
+
+function parseAuthResponse(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ApiError(502, 'Unexpected authentication response from server.');
+  }
+
+  const accessToken = typeof data?.accessToken === 'string' ? data.accessToken.trim() : '';
+  const refreshToken = typeof data?.refreshToken === 'string' ? data.refreshToken.trim() : '';
+
+  if (!isJwtShaped(accessToken)) {
+    throw new ApiError(502, 'Authentication response is missing a valid access token.');
+  }
+  if (!refreshToken) {
+    throw new ApiError(502, 'Authentication response is missing a refresh token.');
+  }
+
+  return {
+    accessToken,
+    refreshToken,
+    tokenType: typeof data.tokenType === 'string' ? data.tokenType : 'Bearer',
+    expiresIn: data.expiresIn,
+  };
+}
+
+/** Single-flight POST /users/refresh so concurrent 401s share one rotation call. */
+export function refreshSession() {
+  if (refreshPromise) return refreshPromise;
+
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) {
+    clearTokens();
+    return Promise.resolve(null);
+  }
+
+  refreshPromise = (async () => {
+    try {
+      const response = await fetch(`${API_URL}/users/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!response.ok) {
+        clearTokens();
+        return null;
+      }
+      const tokens = parseAuthResponse(await response.text());
+      saveTokens(tokens);
+      return tokens;
+    } catch {
+      clearTokens();
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
+export async function request(
+  path,
+  { method = 'GET', body, token, headers: extraHeaders, _retried = false } = {},
+) {
   const headers = { ...extraHeaders };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const isPublic = isPublicAuthPath(path);
+  if (!hasAuthorizationHeader(headers) && !isPublic) {
+    const authToken = token || getAccessToken();
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  } else if (!hasAuthorizationHeader(headers) && token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
 
   let response;
   try {
@@ -26,6 +125,23 @@ export async function request(path, { method = 'GET', body, token, headers: extr
   } catch {
     // fetch only throws when no response came back at all: server down, or CORS blocked it.
     throw new ApiError(0, OFFLINE_MESSAGE);
+  }
+
+  if (response.status === 401 && !isPublic && !_retried && getRefreshToken()) {
+    const refreshed = await refreshSession();
+    if (refreshed?.accessToken) {
+      const retryHeaders = { ...extraHeaders };
+      for (const key of Object.keys(retryHeaders)) {
+        if (key.toLowerCase() === 'authorization') delete retryHeaders[key];
+      }
+      return request(path, {
+        method,
+        body,
+        token: refreshed.accessToken,
+        headers: retryHeaders,
+        _retried: true,
+      });
+    }
   }
 
   const text = await response.text();
@@ -57,10 +173,26 @@ function toApiError(status, text) {
   return new ApiError(status, message, fieldErrors);
 }
 
-/** POST /users/login: the response body is the JWT itself, as plain text. */
+/** POST /users/login: returns { accessToken, refreshToken, tokenType, expiresIn }. */
 export async function login(email, password) {
-  const token = await request('/users/login', { method: 'POST', body: { email, password } });
-  return token.trim();
+  const text = await request('/users/login', { method: 'POST', body: { email, password } });
+  return parseAuthResponse(text);
+}
+
+/** POST /users/logout: revokes the stored refresh token and clears both local tokens. */
+export async function logout() {
+  const refreshToken = getRefreshToken();
+  clearTokens();
+  if (!refreshToken) return;
+  try {
+    await fetch(`${API_URL}/users/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+  } catch {
+    // Local tokens are already cleared; ignore network errors during sign-out.
+  }
 }
 
 /** POST /users/register: creates the account. It returns the user but no token, so log in afterwards. */

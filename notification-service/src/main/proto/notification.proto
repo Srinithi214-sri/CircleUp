@@ -15,6 +15,9 @@ service NotificationSender {
   // Notifies the payer and the receiver of a payment that was just marked as paid, if they are
   // group members, except the user whose token is sent with the call (the one who marked it).
   rpc PaymentCompleted (PaymentCompletedRequest) returns (SendNotificationReply);
+  // Notifies offline or other-group members about a new chat message.
+  // Only members listed in recipient_ids are notified, never the sender (caller).
+  rpc ChatMessageSent (ChatMessageNotificationRequest) returns (SendNotificationReply);
 }
 
 enum NotificationType {
@@ -22,6 +25,7 @@ enum NotificationType {
   EVENT = 1;
   EXPENSE = 2;
   PAYMENT = 3;
+  CHAT = 4;
 }
 
 message SendNotificationRequest {
@@ -54,4 +58,13 @@ message PaymentCompletedRequest {
   int64 amount_cents = 5;              // 500.00 is sent as 50000
   string payer_name = 6;               // the names the group knows them by; empty when unknown
   string receiver_name = 7;
+}
+
+// Sent by chat-service for members not actively viewing the group chat.
+// All ids are UUIDs written as text.
+message ChatMessageNotificationRequest {
+  string group_id = 1;
+  string sender_name = 2;
+  string preview = 3;                  // short message text shown in the notification
+  repeated string recipient_ids = 4;   // target members who are offline or viewing another group
 }

@@ -229,8 +229,10 @@ services:
       GROUP_SERVICE_GRPC_DEADLINE: 2s
       EVENT_SERVICE_GRPC_HOST: event-service
       EVENT_SERVICE_GRPC_PORT: 9093
+      NOTIFICATION_SERVICE_GRPC_HOST: notification-service
+      NOTIFICATION_SERVICE_GRPC_PORT: 9091
       INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
-      WEBSOCKET_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085
+      WEBSOCKET_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085,http://localhost:9080
     secrets:
       - jwt_public_key
     depends_on:
@@ -266,7 +268,7 @@ services:
     secrets:
       - jwt_public_key
     ports:
-      - "8085:8085"
+      - "8088:8085"
     depends_on:
       postgres:
         condition: service_healthy

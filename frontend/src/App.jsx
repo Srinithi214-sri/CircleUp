@@ -1,4 +1,4 @@
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router';
 import { readSession, rememberDestination } from './auth.js';
 import AuthLayout from './components/AuthLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -9,9 +9,15 @@ import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
 import CircleRoute from './features/groups/pages/CirclePage.jsx';
 import JoinPage from './features/groups/pages/JoinPage.jsx';
 
-// Logged-in users skip the login/register screens.
+// Logged-in users skip the login/register screens and open the unified Groups + Chat experience.
 function GuestOnly() {
   return readSession() ? <Navigate to="/dashboard" replace /> : <Outlet />;
+}
+
+// Legacy /chat/:groupId links redirect into the unified group chat page.
+function ChatGroupRedirect() {
+  const { groupId } = useParams();
+  return <Navigate to={`/groups/${groupId}`} replace />;
 }
 
 // Anyone without a valid token is sent to log in, and brought back to the page they wanted afterwards
@@ -19,7 +25,9 @@ function GuestOnly() {
 function RequireSession() {
   const location = useLocation();
   if (readSession()) return <Outlet />;
-  if (location.pathname !== '/dashboard') rememberDestination(location.pathname + location.search);
+  if (location.pathname !== '/dashboard' && location.pathname !== '/chat') {
+    rememberDestination(location.pathname + location.search);
+  }
   return <Navigate to="/login" replace />;
 }
 
@@ -34,11 +42,13 @@ export default function App() {
         </Route>
       </Route>
       <Route element={<RequireSession />}>
-        {/* Circles (group-service): the sidebar stays put while you switch between circles */}
+        {/* Unified Groups + Chat experience (Screenshot 2): chat opens directly inside each group. */}
         <Route element={<GroupsLayout />}>
           <Route path="/dashboard" element={<NoCirclePage />} />
           <Route path="/groups/:groupId" element={<CircleRoute />} />
         </Route>
+        <Route path="/chat" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/chat/:groupId" element={<ChatGroupRedirect />} />
         <Route path="/join/:code" element={<JoinPage />} />
         <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
       </Route>

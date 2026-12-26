@@ -39,8 +39,8 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      const token = await login(values.email.trim(), values.password);
-      saveToken(token);
+      const tokens = await login(values.email.trim(), values.password);
+      saveToken(tokens);
       navigate(takeDestination(), { replace: true });
     } catch (error) {
       setFormError(error.message);

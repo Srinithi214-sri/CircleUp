@@ -57,7 +57,8 @@ public class GroupSubscriptionAuthorizationInterceptor implements ChannelInterce
             AuthenticatedUser user = authenticatedUser(accessor);
             groupAccessService.requireMember(groupId, user);
             if (sessionRegistry != null && accessor.getSessionId() != null) {
-                sessionRegistry.registerSubscription(accessor.getSessionId(), groupId, user.userId());
+                sessionRegistry.registerSubscription(
+                        accessor.getSessionId(), accessor.getSubscriptionId(), groupId, user.userId());
             }
         } else if (accessor.getCommand() == StompCommand.SEND) {
             String destination = accessor.getDestination();

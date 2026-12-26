@@ -1,10 +1,10 @@
-// The live connection to notification-service: a WebSocket to the gateway's /ws route, speaking STOMP.
+// The live connection to notification-service: a WebSocket to the gateway's /notification/ws route, speaking STOMP.
 // See "Connecting from a browser" in notification-service/README.md.
 import { Client } from '@stomp/stompjs';
 import { API_URL } from '../../api.js';
 
-// http://localhost:9080 -> ws://localhost:9080/ws (and https -> wss)
-const LIVE_URL = `${API_URL.replace(/^http/, 'ws')}/ws`;
+// http://localhost:9080 -> ws://localhost:9080/notification/ws (and https -> wss)
+const LIVE_URL = `${API_URL.replace(/^http/, 'ws')}/notification/ws`;
 
 // notification-service closes the socket with this code when the token runs out while connected
 const LOGIN_EXPIRED = 4001;

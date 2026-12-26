@@ -36,7 +36,7 @@ public class ChatMessage {
     private String senderUsername;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "message_type", nullable = false, length = 20, updatable = false)
+    @Column(name = "message_type", nullable = false, length = 32, updatable = false)
     private MessageType messageType;
 
     @Column(nullable = false, updatable = false, columnDefinition = "text")
@@ -45,6 +45,14 @@ public class ChatMessage {
     /** Unique non-null only for EVENT_POLL messages: enforces one poll per event. */
     @Column(name = "event_id", unique = true, updatable = false)
     private UUID eventId;
+
+    /** Referenced domain record ID (expenseId, settlementId, eventId) for activity messages. */
+    @Column(name = "reference_id", updatable = false)
+    private UUID referenceId;
+
+    /** JSON-encoded structured metadata for activity messages (amount, title, paidBy, etc.). */
+    @Column(name = "metadata", updatable = false, columnDefinition = "text")
+    private String metadata;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -58,6 +66,12 @@ public class ChatMessage {
 
     public ChatMessage(UUID groupId, UUID senderId, String senderUsername,
                        MessageType messageType, String content, UUID eventId, Instant createdAt) {
+        this(groupId, senderId, senderUsername, messageType, content, eventId, null, null, createdAt);
+    }
+
+    public ChatMessage(UUID groupId, UUID senderId, String senderUsername,
+                       MessageType messageType, String content, UUID eventId,
+                       UUID referenceId, String metadata, Instant createdAt) {
         this.groupId = groupId;
         this.senderId = senderId;
         this.senderUsername = (senderUsername == null || senderUsername.isBlank())
@@ -66,6 +80,8 @@ public class ChatMessage {
         this.messageType = messageType != null ? messageType : MessageType.TEXT;
         this.content = content;
         this.eventId = eventId;
+        this.referenceId = referenceId;
+        this.metadata = metadata;
         this.createdAt = createdAt;
     }
 
@@ -86,5 +102,7 @@ public class ChatMessage {
     public MessageType getMessageType() { return messageType; }
     public String getContent() { return content; }
     public UUID getEventId() { return eventId; }
+    public UUID getReferenceId() { return referenceId; }
+    public String getMetadata() { return metadata; }
     public Instant getCreatedAt() { return createdAt; }
 }

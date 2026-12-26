@@ -1,21 +1,17 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
-import { getGroupExpenses } from '../../expenses/api.js';
+import GroupChatPanel from '../../chat/components/GroupChatPanel.jsx';
 import { getCircle, getInviteCode } from '../api.js';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
 import { ChevronLeftIcon, PeopleIcon } from '../components/Icons.jsx';
 import { InviteDialog, InvitePill } from '../components/InviteCode.jsx';
 import MembersPanel from '../components/MembersPanel.jsx';
-import Thread from '../components/Thread.jsx';
 import { CIRCLE_GONE, describeError } from '../errors.js';
 import { lower, memberCount, yourRoleText } from '../format.js';
 import { useLoad } from '../hooks.js';
 
-// How many recent expenses the thread shows; the rest are one click away on the expenses screen
-const RECENT_EXPENSES = 30;
-
-// /groups/:groupId. A new copy for every circle (see the key below), so nothing from the previous
-// circle (an open panel, a half-typed form) carries over when you switch.
+// /groups/:groupId — Primary unified Group Chat experience (Screenshot 2).
+// A fresh instance mounts per circle (key={groupId}) while reusing GroupsLayout's single shared STOMP socket.
 export default function CircleRoute() {
   const { groupId } = useParams();
   return <CirclePage key={groupId} groupId={groupId} />;
@@ -23,10 +19,18 @@ export default function CircleRoute() {
 
 function CirclePage({ groupId }) {
   const navigate = useNavigate();
-  const { session, myId, reloadCircles, inviteOpen, closeInvite } = useOutletContext();
+  const {
+    session,
+    myId,
+    reloadCircles,
+    inviteOpen,
+    closeInvite,
+    chatSocket,
+    chatStatus,
+    notifications,
+  } = useOutletContext();
   const [membersOpen, setMembersOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const base = `/groups/${groupId}`;
 
   const loadCircle = useCallback(() => getCircle(session.token, groupId), [session.token, groupId]);
   const circle = useLoad(loadCircle);
@@ -35,23 +39,16 @@ function CirclePage({ groupId }) {
   const myRole = me?.role ?? 'MEMBER';
   const canSeeCode = myRole === 'OWNER' || myRole === 'ADMIN';
 
-  // Only the owner and admins may see the code; for anyone else this asks for nothing
   const loadCode = useCallback(
     () => (canSeeCode ? getInviteCode(session.token, groupId) : Promise.resolve(null)),
     [canSeeCode, session.token, groupId],
   );
   const code = useLoad(loadCode);
 
-  const loadExpenses = useCallback(
-    () => getGroupExpenses(session.token, groupId, { page: 0, size: RECENT_EXPENSES }),
-    [session.token, groupId],
-  );
-  const expenses = useLoad(loadExpenses);
-
   const changed = useCallback(() => {
     circle.reload();
     code.reload();
-    reloadCircles(); // member counts and your role show in the sidebar too
+    reloadCircles();
   }, [circle, code, reloadCircles]);
 
   const left = useCallback(() => {
@@ -92,7 +89,7 @@ function CirclePage({ groupId }) {
   const owner = data.members.find((m) => m.role === 'OWNER');
 
   return (
-    <main className="circle">
+    <main className="circle circle--chat">
       <header className="circle__header">
         {backLink}
         <div className="circle__heading">
@@ -110,19 +107,14 @@ function CirclePage({ groupId }) {
         </div>
       </header>
 
-      <Thread circle={data} expenses={expenses} myId={myId} base={base} />
-
-      {/* The design's composer: actions, not a text box. Chat will have its own screen. */}
-      <footer className="composer">
-        <span className="composer__label">Add to this circle</span>
-        <button type="button" className="composer__button composer__button--filled" disabled aria-describedby="composer-soon">
-          Plan an event
-          <span className="soon-tag soon-tag--light">Soon</span>
-        </button>
-        <Link className="composer__button" to={`${base}/expenses/new`}>Add an expense</Link>
-        <Link className="composer__button" to={`${base}/expenses/settle`}>Settle up</Link>
-        <span id="composer-soon" className="sr-only">Events are coming soon.</span>
-      </footer>
+      <GroupChatPanel
+        groupId={groupId}
+        members={data.members}
+        session={session}
+        chatSocket={chatSocket}
+        connectionStatus={chatStatus}
+        notifications={notifications}
+      />
 
       <MembersPanel
         open={membersOpen}

@@ -1,0 +1,70 @@
+syntax = "proto3";
+package circleup.notification;
+
+option java_package = "com.example.circleup.grpc";
+option java_multiple_files = true;
+
+// Lets the other services notify a group.
+// Once another service uses this file, never change the field numbers.
+service NotificationSender {
+  // Notifies every member of the group, except the user whose token is sent with the call
+  rpc SendNotification (SendNotificationRequest) returns (SendNotificationReply);
+  // Notifies the participants of a newly created expense who are group members, except its creator.
+  // creator_id must be the user whose token is sent with the call.
+  rpc ExpenseCreated (ExpenseCreatedRequest) returns (SendNotificationReply);
+  // Notifies the payer and the receiver of a payment that was just marked as paid, if they are
+  // group members, except the user whose token is sent with the call (the one who marked it).
+  rpc PaymentCompleted (PaymentCompletedRequest) returns (SendNotificationReply);
+  // Notifies offline or other-group members about a new chat message.
+  // Only members listed in recipient_ids are notified, never the sender (caller).
+  rpc ChatMessageSent (ChatMessageNotificationRequest) returns (SendNotificationReply);
+}
+
+enum NotificationType {
+  NOTIFICATION_TYPE_UNSPECIFIED = 0;
+  EVENT = 1;
+  EXPENSE = 2;
+  PAYMENT = 3;
+  CHAT = 4;
+}
+
+message SendNotificationRequest {
+  string group_id = 1;                // UUID written as text
+  NotificationType type = 2;
+  string message = 3;                 // shown to the user, at most 500 characters
+  optional string reference_id = 4;   // UUID of the event or expense, so the app can open it
+}
+
+message SendNotificationReply {
+  int32 notified_count = 1;
+}
+
+// All ids are UUIDs written as text
+message ExpenseCreatedRequest {
+  string expense_id = 1;
+  string group_id = 2;
+  string creator_id = 3;
+  string title = 4;
+  int64 amount_cents = 5;              // 90.00 is sent as 9000
+  repeated string participant_ids = 6;
+}
+
+// All ids are UUIDs written as text
+message PaymentCompletedRequest {
+  string settlement_id = 1;
+  string group_id = 2;
+  string paid_by = 3;
+  string paid_to = 4;
+  int64 amount_cents = 5;              // 500.00 is sent as 50000
+  string payer_name = 6;               // the names the group knows them by; empty when unknown
+  string receiver_name = 7;
+}
+
+// Sent by chat-service for members not actively viewing the group chat.
+// All ids are UUIDs written as text.
+message ChatMessageNotificationRequest {
+  string group_id = 1;
+  string sender_name = 2;
+  string preview = 3;                  // short message text shown in the notification
+  repeated string recipient_ids = 4;   // target members who are offline or viewing another group
+}

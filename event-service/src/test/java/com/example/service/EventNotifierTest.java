@@ -13,6 +13,8 @@ import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
 import com.example.circleup.grpc.SendNotificationRequest;
 import com.example.entity.Event;
+import com.example.security.CurrentUserProvider;
+import io.grpc.ClientInterceptor;
 import io.grpc.Status;
 import java.time.Instant;
 import java.util.UUID;
@@ -107,5 +109,21 @@ class EventNotifierTest {
         when(notifications.sendNotification(any())).thenThrow(Status.UNAVAILABLE.asRuntimeException());
 
         assertDoesNotThrow(() -> notifier.eventCreatedAfterCommit(meetup()));
+    }
+
+    @Test
+    void attachesCallerBearerTokenBeforeAfterCommitRuns() {
+        CurrentUserProvider userProvider = org.mockito.Mockito.mock(CurrentUserProvider.class);
+        when(userProvider.currentToken()).thenReturn("jwt-abc-123");
+        when(notifications.withInterceptors(any(ClientInterceptor[].class))).thenReturn(notifications);
+        EventNotifier authNotifier = new EventNotifier(notifications, userProvider);
+
+        TransactionSynchronizationManager.initSynchronization();
+        authNotifier.eventCreatedAfterCommit(meetup());
+        verify(notifications, never()).sendNotification(any());
+
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        verify(notifications).withInterceptors(any(ClientInterceptor[].class));
+        assertEquals("New event: CircleUp meetup (28 Dec, 18:00)", sent().getMessage());
     }
 }

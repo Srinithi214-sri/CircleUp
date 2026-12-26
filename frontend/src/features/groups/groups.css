@@ -754,6 +754,49 @@
   opacity: 0.6;
 }
 
+/* ---------- WhatsApp-style horizontal icon toolbar ---------- */
+.icon-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.icon-toolbar__btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--blue);
+  text-decoration: none;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.icon-toolbar__btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue-deep);
+}
+
+.icon-toolbar__btn.is-active {
+  background: var(--blue);
+  color: var(--paper);
+}
+
+.icon-toolbar__btn:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 /* ---------- Welcome (no circles yet) ---------- */
 .circle--welcome {
   justify-content: center;

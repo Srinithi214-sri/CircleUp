@@ -1,15 +1,22 @@
-// Keeps the login token in localStorage and reads the user's details out of it.
-// The token is a JWT signed by authentication-service: sub = email, plus userId, name, role and exp.
+// Keeps login tokens in localStorage and reads the user's details out of the access token.
+// The access token is a JWT signed by authentication-service: sub = email, plus userId, name, role and exp.
 // Here we only *read* it; the gateway is what checks the signature on every request.
+import {
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  isJwtShaped,
+  saveTokens,
+} from './tokenStorage.js';
 
-const KEY = 'circleup.token';
+export { getAccessToken, getRefreshToken, isJwtShaped };
 
-export function saveToken(token) {
-  localStorage.setItem(KEY, token);
+export function saveToken(tokenOrPair, refreshToken) {
+  saveTokens(tokenOrPair, refreshToken);
 }
 
 export function clearToken() {
-  localStorage.removeItem(KEY);
+  clearTokens();
 }
 
 // Where to go after logging in, when a logged-out person opened a link such as /join/K7QM3XPA9R.
@@ -36,12 +43,16 @@ function decodePayload(token) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-/** The current session, or null when there's no token or it has expired. */
+/** The current session, or null when there's no valid access token or it has expired. */
 export function readSession() {
-  const token = localStorage.getItem(KEY);
+  const token = getAccessToken();
   if (!token) return null;
 
   try {
+    if (!isJwtShaped(token)) {
+      clearToken();
+      return null;
+    }
     const claims = decodePayload(token);
     if (!claims || (claims.exp && claims.exp * 1000 <= Date.now())) {
       clearToken();

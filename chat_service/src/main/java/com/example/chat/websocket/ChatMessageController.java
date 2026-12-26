@@ -15,6 +15,7 @@ import org.springframework.validation.annotation.Validated;
 import com.example.chat.message.ChatMessageService;
 import com.example.chat.message.MessageRequest;
 import com.example.chat.message.MessageResponse;
+import com.example.chat.notification.ChatNotificationService;
 import com.example.chat.poll.EventPollService;
 import com.example.chat.poll.PollVoteRequest;
 import com.example.chat.security.AuthenticatedUser;
@@ -26,18 +27,27 @@ import jakarta.validation.Valid;
 public class ChatMessageController {
     private final ChatMessageService messageService;
     private final EventPollService pollService;
+    private final ChatNotificationService chatNotificationService;
     private final SimpMessagingTemplate messagingTemplate;
 
     public ChatMessageController(ChatMessageService messageService, SimpMessagingTemplate messagingTemplate) {
-        this(messageService, null, messagingTemplate);
+        this(messageService, null, null, messagingTemplate);
+    }
+
+    public ChatMessageController(ChatMessageService messageService,
+                                 EventPollService pollService,
+                                 SimpMessagingTemplate messagingTemplate) {
+        this(messageService, pollService, null, messagingTemplate);
     }
 
     @Autowired
     public ChatMessageController(ChatMessageService messageService,
                                  @Autowired(required = false) EventPollService pollService,
+                                 @Autowired(required = false) ChatNotificationService chatNotificationService,
                                  SimpMessagingTemplate messagingTemplate) {
         this.messageService = messageService;
         this.pollService = pollService;
+        this.chatNotificationService = chatNotificationService;
         this.messagingTemplate = messagingTemplate;
     }
 
@@ -50,6 +60,9 @@ public class ChatMessageController {
         }
         MessageResponse persisted = messageService.send(groupId, request.content(), sender);
         messagingTemplate.convertAndSend("/topic/groups/" + groupId, persisted);
+        if (chatNotificationService != null) {
+            chatNotificationService.notifyOfflineMembersAsync(groupId, sender, persisted);
+        }
     }
 
     @MessageMapping("/groups/{groupId}/polls/{eventId}/vote")

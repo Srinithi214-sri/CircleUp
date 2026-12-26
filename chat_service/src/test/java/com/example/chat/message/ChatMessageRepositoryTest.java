@@ -71,6 +71,22 @@ class ChatMessageRepositoryTest {
     }
 
     @Test
+    void findsLatestMessagePerGroupInSingleQuery() {
+        UUID group1 = UUID.randomUUID();
+        UUID group2 = UUID.randomUUID();
+        UUID emptyGroup = UUID.randomUUID();
+        UUID sender = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-23T10:00:00Z");
+
+        repository.saveAndFlush(new ChatMessage(group1, sender, "Alice", "old-1", now));
+        repository.saveAndFlush(new ChatMessage(group1, sender, "Bob", "latest-1", now.plusSeconds(1)));
+        repository.saveAndFlush(new ChatMessage(group2, sender, "Carol", "only-2", now.plusSeconds(2)));
+
+        List<ChatMessage> latest = repository.findLatestByGroupIds(List.of(group1, group2, emptyGroup));
+        assertThat(latest).extracting(ChatMessage::getContent).containsExactlyInAnyOrder("latest-1", "only-2");
+    }
+
+    @Test
     void chatMessagesTableUsesGeneratedBigintIdNotLegacyUuid() throws Exception {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(

@@ -90,9 +90,21 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
-  # More specific than the Group Service route for group history.
+  # More specific than the Group Service route for group history and activity messages.
   - id: chat-history
-    uri: /groups/*/messages
+    uris:
+      - /groups/*/messages
+      - /groups/*/activity
+    priority: 10
+    plugin_config_id: logged-in
+    upstream:
+      service_name: CHAT-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # Latest message previews for the chat sidebar.
+  - id: chat-summaries
+    uri: /chat/summaries
     priority: 10
     plugin_config_id: logged-in
     upstream:
