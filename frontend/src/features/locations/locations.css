@@ -97,8 +97,27 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  flex: 1;
+  min-height: 0;
   padding: 22px var(--gutter);
-  border-bottom: 1.5px solid var(--line);
+  overflow-y: auto;
+}
+
+.circle-locations[hidden] {
+  display: none;
+}
+
+.circle-locations > * {
+  flex-shrink: 0;
+}
+
+/* The chat's own box does the layout */
+.circle__chat {
+  display: contents;
+}
+
+.circle__chat[hidden] {
+  display: none;
 }
 
 .circle-locations__header {

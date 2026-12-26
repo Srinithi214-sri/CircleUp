@@ -40,13 +40,12 @@ export function useNotifications(token, { onAccessEnded }) {
 
   useEffect(() => {
     let wasLive = false;
-  return connectLive(token, {
-    groupTopics,
+    return connectLive({
+      groupTopics,
       onStatus: (next) => {
         setStatus(next);
         // Back after a drop: fetch the list once, for anything pushed while we were away
         if (next === 'live' && wasLive) reload();
-         if (next !== 'live') wasLive = false;
         if (next === 'live') wasLive = true;
       },
       onUpdate: (message) => {

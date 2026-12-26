@@ -93,6 +93,7 @@ export default function PlanEventDialog({ open, onClose, groupId, onCreated }) {
         <label className="field">
           <span className="field__label">Event title</span>
           <input
+            className="field__input"
             type="text"
             maxLength={200}
             required
@@ -106,6 +107,7 @@ export default function PlanEventDialog({ open, onClose, groupId, onCreated }) {
         <label className="field">
           <span className="field__label">Location</span>
           <input
+            className="field__input"
             type="text"
             maxLength={255}
             required
@@ -119,6 +121,7 @@ export default function PlanEventDialog({ open, onClose, groupId, onCreated }) {
         <label className="field">
           <span className="field__label">Starts</span>
           <input
+            className="field__input"
             type="datetime-local"
             required
             value={startLocal}
@@ -130,6 +133,7 @@ export default function PlanEventDialog({ open, onClose, groupId, onCreated }) {
         <label className="field">
           <span className="field__label">Ends</span>
           <input
+            className="field__input"
             type="datetime-local"
             required
             value={endLocal}
@@ -141,6 +145,7 @@ export default function PlanEventDialog({ open, onClose, groupId, onCreated }) {
         <label className="field">
           <span className="field__label">Description (optional)</span>
           <textarea
+            className="field__input"
             rows={2}
             maxLength={5000}
             placeholder="Any notes for the group…"

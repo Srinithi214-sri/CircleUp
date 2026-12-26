@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
-import { getGroupExpenses } from '../../expenses/api.js';
 import LocationMap from '../../locations/LocationMap.jsx';
 import LocationPins from '../../locations/LocationPins.jsx';
 import LocationSharing from '../../locations/LocationSharing.jsx';
@@ -9,7 +8,7 @@ import { useGroupPins } from '../../locations/useGroupPins.js';
 import GroupChatPanel from '../../chat/components/GroupChatPanel.jsx';
 import { getCircle, getInviteCode } from '../api.js';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
-import { ChevronLeftIcon, PeopleIcon, VideoIcon } from '../components/Icons.jsx';
+import { ChatIcon, ChevronLeftIcon, ImageIcon, PeopleIcon, PinIcon, VideoIcon } from '../components/Icons.jsx';
 import { InviteDialog, InvitePill } from '../components/InviteCode.jsx';
 import MembersPanel from '../components/MembersPanel.jsx';
 import { CIRCLE_GONE, describeError } from '../errors.js';
@@ -43,6 +42,7 @@ function CirclePage({ groupId }) {
 
   const [membersOpen, setMembersOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
 
   const loadCircle = useCallback(() => getCircle(session.token, groupId), [session.token, groupId]);
   const circle = useLoad(loadCircle);
@@ -56,12 +56,6 @@ function CirclePage({ groupId }) {
     [canSeeCode, session.token, groupId],
   );
   const code = useLoad(loadCode);
-
-  const loadExpenses = useCallback(
-    () => getGroupExpenses(session.token, groupId, { page: 0, size: RECENT_EXPENSES }),
-    [session.token, groupId],
-  );
-  const expenses = useLoad(loadExpenses);
 
   const live = useGroupLocations(groupId, session.token, subscribeGroup, liveStatus);
   const members = circle.data?.members;
@@ -142,6 +136,14 @@ function CirclePage({ groupId }) {
             <VideoIcon />
             Call
           </Link>
+          <Link className="pill-button pill-button--outline" to={`${base}/media`}>
+            <ImageIcon />
+            Photos
+          </Link>
+          <button type="button" className="pill-button pill-button--outline" onClick={() => setLocationOpen((open) => !open)}>
+            {locationOpen ? <ChatIcon /> : <PinIcon />}
+            {locationOpen ? 'Chat' : 'Location'}
+          </button>
           <button type="button" className="pill-button pill-button--outline" onClick={() => setMembersOpen(true)}>
             <PeopleIcon />
             Members
@@ -149,7 +151,9 @@ function CirclePage({ groupId }) {
         </div>
       </header>
 
-      <section className="circle-locations" aria-labelledby="circle-locations-title">
+      {/* Location and chat take turns. Both stay mounted: switching back to the chat must not stop
+          sharing your location, or lose a half-written message. */}
+      <section className="circle-locations" hidden={!locationOpen} aria-labelledby="circle-locations-title">
         <div className="circle-locations__header">
           <h2 id="circle-locations-title" className="circle-locations__title">Live locations</h2>
           {liveStatus === 'offline' && <span className="circle-locations__status">Reconnecting…</span>}
@@ -162,34 +166,25 @@ function CirclePage({ groupId }) {
             <button type="button" className="button button--small" onClick={live.refresh}>Try again</button>
           </div>
         )}
-        <LocationMap
-          locations={mapLocations}
-          pins={mapPins}
-          emptyText={live.loading && mapLocations.length === 0 ? 'Loading locations…' : undefined}
-        />
+        {locationOpen && (
+          <LocationMap
+            locations={mapLocations}
+            pins={mapPins}
+            emptyText={live.loading && mapLocations.length === 0 ? 'Loading locations…' : undefined}
+          />
+        )}
       </section>
 
-      <Thread circle={data} expenses={expenses} myId={myId} base={base} />
-
-      {/* The design's composer: actions, not a text box. Chat will have its own screen. */}
-      <footer className="composer">
-        <span className="composer__label">Add to this circle</span>
-        <button type="button" className="composer__button composer__button--filled" disabled aria-describedby="composer-soon">
-          Plan an event
-          <span className="soon-tag soon-tag--light">Soon</span>
-        </button>
-        <Link className="composer__button" to={`${base}/expenses/new`}>Add an expense</Link>
-        <Link className="composer__button" to={`${base}/expenses/settle`}>Settle up</Link>
-        <span id="composer-soon" className="sr-only">Events are coming soon.</span>
-      </footer>
-      <GroupChatPanel
-        groupId={groupId}
-        members={data.members}
-        session={session}
-        chatSocket={chatSocket}
-        connectionStatus={chatStatus}
-        notifications={notifications}
-      />
+      <div className="circle__chat" hidden={locationOpen}>
+        <GroupChatPanel
+          groupId={groupId}
+          members={data.members}
+          session={session}
+          chatSocket={chatSocket}
+          connectionStatus={chatStatus}
+          notifications={notifications}
+        />
+      </div>
 
       <MembersPanel
         open={membersOpen}

@@ -5,10 +5,15 @@ spring:
     url: ${CHAT_DATABASE_URL:jdbc:postgresql://localhost:5432/chats_db}
     username: ${DB_USERNAME:circleup}
     password: ${DB_PASSWORD:}
+  sql:
+    init:
+      mode: always
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:update}
+    # Run schema.sql after Hibernate has created the tables
+    defer-datasource-initialization: true
     properties:
       hibernate:
         jdbc:

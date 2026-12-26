@@ -217,7 +217,8 @@ Things to know:
 | `type` | Fields | What happens |
 |---|---|---|
 | `GROUP_DELETED` | `groupId` | The group's notifications are deleted. The remembered memberships for that group are forgotten, so nobody can subscribe to it again. Nothing more is sent to its topic. |
-| `MEMBER_REMOVED` | `groupId`, `userId` | Published when someone leaves or is removed. That user's subscription to the group is ended, and every connection they have gets `GROUP_ACCESS_ENDED`, whether or not it was subscribed to the group. |
+| `MEMBER_REMOVED` | `groupId`, `userId`, `name`, `removedBy` | Published when someone leaves or is removed. That user's subscription to the group is ended, and every connection they have gets `GROUP_ACCESS_ENDED`, whether or not it was subscribed to the group. |
+| `MEMBER_ADDED`, `CALL_STARTED`, `CALL_ENDED` | `groupId`, `userId`, `name` | Nothing here. chat-service writes them as lines in the chat. Ringing comes from call-service through `circleup:realtime-events`. |
 
 ---
 

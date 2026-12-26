@@ -17,6 +17,7 @@ import com.example.circleup.dto.GroupCreateRequest;
 import com.example.circleup.dto.GroupSummary;
 import com.example.circleup.dto.GroupUpdateRequest;
 import com.example.circleup.events.GroupDeletedEvent;
+import com.example.circleup.events.MemberAddedEvent;
 import com.example.circleup.events.MemberRemovedEvent;
 import com.example.circleup.exception.AlreadyGroupMemberException;
 import com.example.circleup.exception.GroupFullException;
@@ -158,6 +159,7 @@ public class GroupService {
         }
 
         group.addMember(userId, name, GroupRole.MEMBER);
+        events.publishEvent(new MemberAddedEvent(group.getGroupId(), userId, name));
         return group;
     }
 
@@ -181,7 +183,8 @@ public class GroupService {
     @Transactional
     public void removeMember(UUID groupId, UUID requesterId, UUID memberId) {
         Groups group = getGroupForMember(groupId, requesterId);
-        GroupRole requesterRole = group.findMember(requesterId).orElseThrow().getRole();
+        GroupMember requester = group.findMember(requesterId).orElseThrow();
+        GroupRole requesterRole = requester.getRole();
         GroupMember member = group.findMember(memberId)
                 .orElseThrow(() -> new NotGroupMemberException(groupId, memberId));
 
@@ -201,7 +204,8 @@ public class GroupService {
         group.getMembers().remove(member);
 
         //Passed on to the other services once the removal is committed (see GroupEventPublisher)
-        events.publishEvent(new MemberRemovedEvent(groupId, memberId));
+        events.publishEvent(new MemberRemovedEvent(groupId, memberId, member.getDisplayName(),
+                leaving ? null : requester.getDisplayName()));
     }
 
     //Finds the group and checks that requesterId has at least the given role in it.

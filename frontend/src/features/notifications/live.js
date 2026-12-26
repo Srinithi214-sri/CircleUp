@@ -6,9 +6,6 @@ import { API_URL, currentToken } from '../../api.js';
 // http://localhost:9080 -> ws://localhost:9080/notification/ws (and https -> wss)
 const LIVE_URL = `${API_URL.replace(/^http/, 'ws')}/notification/ws`;
 
-// notification-service closes the socket with this code when the token runs out while connected
-const LOGIN_EXPIRED = 4001;
-
 function parse(message) {
   try {
     return JSON.parse(message.body);
@@ -91,7 +88,7 @@ export function createGroupTopics() {
  * onStatus gets "live" when connected and "offline" when not, for showing what's going on.
  * groupTopics (from createGroupTopics) gets this connection, for the circles' own topics.
  */
-  export function connectLive(token, { onUpdate, onStatus, groupTopics }) {
+export function connectLive({ onUpdate, onStatus, groupTopics }) {
   const client = new Client({
     brokerURL: LIVE_URL,
     heartbeatIncoming: 10000,
@@ -119,14 +116,11 @@ export function createGroupTopics() {
     groupTopics?.connected(client);
   };
 
-  client.onWebSocketClose = (event) => {
-    groupTopics?.disconnect(client);
+  // Also runs when the token runs out while connected (code 4001). The client reconnects by itself,
+  // and beforeConnect gets a new token.
+  client.onWebSocketClose = () => {
+    groupTopics?.disconnected(client);
     onStatus('offline');
-
-    // Stop reconnecting when the token expires.
-    if (event.code === LOGIN_EXPIRED) {
-      client.deactivate();
-    }
   };
 
   // The token was refused at CONNECT (bad or expired): stop trying for the same reason

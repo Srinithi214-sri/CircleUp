@@ -129,6 +129,24 @@ public class ChatMessageService {
         return new ActivityResult(response, true);
     }
 
+    /**
+     * Saves a line written by the app itself ("Asha started a call"). There's no user request behind it, so
+     * nobody's membership is checked. Returns empty if this event's line was already saved.
+     */
+    public Optional<MessageResponse> recordSystemLine(UUID groupId, UUID userId, String name, String content,
+                                                      UUID sourceEventId) {
+        if (repository.findByGroupIdAndMessageTypeAndReferenceId(
+                groupId, MessageType.SYSTEM, sourceEventId).isPresent()) {
+            return Optional.empty();
+        }
+        MessageResponse response = MessageResponse.from(repository.save(new ChatMessage(
+                groupId, userId, name, MessageType.SYSTEM, content, null, sourceEventId, null, clock.instant())));
+        if (cache != null) {
+            cache.appendRecentMessage(groupId, response);
+        }
+        return Optional.of(response);
+    }
+
     private String serializeMetadata(Map<String, Object> metadata) {
         if (metadata == null || metadata.isEmpty()) {
             return null;

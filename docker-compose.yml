@@ -309,12 +309,19 @@ services:
       valkey:
         condition: service_healthy
       # "started", not "healthy": group-service has no healthcheck
+      group-service:
+        condition: service_started
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
   # Lets circle members into their circle's voice/video call. LiveKit carries the call itself.
   call-service:
     build: ./call-service
     environment:
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      SPRING_DATA_REDIS_HOST: valkey
       LIVEKIT_URL: ${LIVEKIT_URL:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
@@ -324,6 +331,8 @@ services:
     ports:
       - "8089:8088"
     depends_on:
+      valkey:
+        condition: service_started
       group-service:
         condition: service_started
     networks:

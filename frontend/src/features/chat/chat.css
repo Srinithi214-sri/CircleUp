@@ -328,6 +328,13 @@
   font-weight: 600;
 }
 
+.chat-line {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
 .chat-day__list {
   display: flex;
   flex-direction: column;

@@ -161,6 +161,15 @@ function ActivityCard({ message, votingEventId, onVoteRsvp, onViewResponses }) {
 }
 
 export default function MessageItem({ message, myId, votingEventId, onVoteRsvp, onViewResponses }) {
+  // Written by the app: "Asha joined the circle", "Asha started a call"
+  if (message.messageType === 'SYSTEM') {
+    return (
+      <li className="chat-line">
+        {message.content} · <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
+      </li>
+    );
+  }
+
   const isMine = normalizeId(message.senderId) === normalizeId(myId);
   const isActivity =
     message.messageType === 'EXPENSE_ACTIVITY' ||
