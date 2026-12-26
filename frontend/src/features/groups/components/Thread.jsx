@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { utcTime } from '../../expenses/format.js';
-import { dayKey, dayLabel, firstName, formatMoney, localDate, lower } from '../format.js';
+// import { dayKey, dayLabel, firstName, formatMoney, localDate, lower } from '../format.js';
 import { dayKey, dayLabel, formatMoney, localDate, lower, namesIn } from '../format.js';
 import Avatar from './Avatar.jsx';
 
