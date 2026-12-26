@@ -185,6 +185,10 @@ public class EventService {
         UUID groupId = event.getGroupId();
         eventRepository.delete(event);
         eventCache.invalidateDeletedEventAfterCommit(eventId, groupId);
+        // A cancelled event was already announced, and a completed one is over: only a planned one is news.
+        if (event.getStatus() == EventStatus.SCHEDULED) {
+            eventNotifier.eventDeletedAfterCommit(event);
+        }
     }
 
     @Transactional

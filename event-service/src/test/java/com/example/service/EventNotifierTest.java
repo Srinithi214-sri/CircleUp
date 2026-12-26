@@ -11,12 +11,25 @@ import static org.mockito.Mockito.when;
 
 import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
+import com.example.circleup.grpc.SendNotificationReply;
 import com.example.circleup.grpc.SendNotificationRequest;
 import com.example.entity.Event;
+import com.example.security.CurrentUserProvider;
+import io.grpc.Grpc;
+import io.grpc.InsecureChannelCredentials;
+import io.grpc.InsecureServerCredentials;
+import io.grpc.ManagedChannel;
+import io.grpc.Metadata;
+import io.grpc.Server;
+import io.grpc.ServerCall;
+import io.grpc.ServerCallHandler;
+import io.grpc.ServerInterceptor;
 import io.grpc.Status;
+import io.grpc.stub.StreamObserver;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +44,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @ExtendWith(MockitoExtension.class)
 class EventNotifierTest {
     @Mock NotificationSenderGrpc.NotificationSenderBlockingStub notifications;
+    @Mock CurrentUserProvider currentUserProvider;
 
     private final UUID groupId = UUID.randomUUID();
     private final UUID eventId = UUID.randomUUID();
@@ -38,8 +52,9 @@ class EventNotifierTest {
 
     @BeforeEach
     void setUp() {
-        notifier = new EventNotifier(notifications);
+        notifier = new EventNotifier(notifications, currentUserProvider);
         lenient().when(notifications.withDeadlineAfter(eq(2L), eq(TimeUnit.SECONDS))).thenReturn(notifications);
+        lenient().when(notifications.withInterceptors(any())).thenReturn(notifications);
     }
 
     @AfterEach
@@ -81,6 +96,13 @@ class EventNotifierTest {
     }
 
     @Test
+    void deletedEventSaysSo() {
+        notifier.eventDeletedAfterCommit(meetup());
+
+        assertEquals("Event deleted: CircleUp meetup (28 Dec, 18:00)", sent().getMessage());
+    }
+
+    @Test
     void insideATransactionNothingIsSentUntilItCommits() {
         TransactionSynchronizationManager.initSynchronization();
 
@@ -100,6 +122,44 @@ class EventNotifierTest {
                 .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
 
         verify(notifications, never()).sendNotification(any());
+    }
+
+    // Over a real connection: notification-service refuses a call that doesn't carry the user's token
+    @Test
+    void theCallersTokenGoesWithTheCall() throws Exception {
+        AtomicReference<String> authorization = new AtomicReference<>();
+        ServerInterceptor readHeader = new ServerInterceptor() {
+            @Override
+            public <Q, R> ServerCall.Listener<Q> interceptCall(ServerCall<Q, R> call, Metadata headers,
+                                                               ServerCallHandler<Q, R> next) {
+                authorization.set(headers.get(Metadata.Key.of("Authorization", Metadata.ASCII_STRING_MARSHALLER)));
+                return next.startCall(call, headers);
+            }
+        };
+        Server server = Grpc.newServerBuilderForPort(0, InsecureServerCredentials.create())
+                .intercept(readHeader)
+                .addService(new NotificationSenderGrpc.NotificationSenderImplBase() {
+                    @Override
+                    public void sendNotification(SendNotificationRequest request,
+                                                 StreamObserver<SendNotificationReply> reply) {
+                        reply.onNext(SendNotificationReply.getDefaultInstance());
+                        reply.onCompleted();
+                    }
+                })
+                .build().start();
+        ManagedChannel channel = Grpc.newChannelBuilder("localhost:" + server.getPort(),
+                InsecureChannelCredentials.create()).build();
+        try {
+            when(currentUserProvider.currentToken()).thenReturn("the-users-token");
+
+            new EventNotifier(NotificationSenderGrpc.newBlockingStub(channel), currentUserProvider)
+                    .eventCreatedAfterCommit(meetup());
+
+            assertEquals("Bearer the-users-token", authorization.get());
+        } finally {
+            channel.shutdownNow();
+            server.shutdownNow();
+        }
     }
 
     @Test
