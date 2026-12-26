@@ -23,6 +23,7 @@ docker compose up --build -d
 | Authentication service | http://localhost:8081 |
 | Group service | http://localhost:8082 (Swagger: `/swagger-ui.html`) |
 | Notification service | http://localhost:8086, and live updates at ws://localhost:8086/notification/ws (STOMP; see `notification-service/README.md`) |
+| Call service | http://localhost:8088 (voice and video calls; needs the `LIVEKIT_` values in `.env`) |
 | Expense service | http://localhost:8083 (Swagger: `/swagger-ui.html`) |
 | Event service | http://localhost:8084 |
 | Eureka dashboard | http://localhost:8761 |
