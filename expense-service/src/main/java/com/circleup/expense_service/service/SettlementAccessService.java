@@ -11,6 +11,7 @@ import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.exception.GroupNotAccessibleException;
+import com.circleup.expense_service.exception.OperationNotPermittedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
 import com.circleup.expense_service.group.GroupAccess;
 import com.circleup.expense_service.group.GroupView;
@@ -26,8 +27,9 @@ import com.circleup.expense_service.util.Uuids;
  * group answers 404 Settlement not found; another group's history answers 404 Group not found.
  * Legacy settlements (group ID not a UUID) cannot be checked, so they are treated as missing;
  * a non-UUID group ID in a history request answers 400.</li>
- * <li>mark as completed: any member of the settlement's group, checked the same way as reading
- * it (404 Settlement not found otherwise); the status rules stay in SettlementService</li>
+ * <li>mark as completed: only the payer or the receiver (403 for other members). Membership is
+ * checked first, the same way as reading it (404 Settlement not found otherwise); the status
+ * rules stay in SettlementService</li>
  * </ul>
  *
  * <p>Not transactional on purpose: group-service is asked first, outside any transaction, and
@@ -111,6 +113,14 @@ public class SettlementAccessService {
         }
     }
 
+    private static void requirePayerOrReceiver(SettlementResponse settlement, Caller caller) {
+        String callerId = caller.userId().toString();
+        if (!callerId.equals(settlement.getPaidBy()) && !callerId.equals(settlement.getPaidTo())) {
+            throw new OperationNotPermittedException(
+                    "Only the payer or the receiver can mark this payment as paid");
+        }
+    }
+
     public Page<SettlementResponse> getGroupSettlements(String groupId, Pageable pageable, Caller caller) {
         return settlementService.getGroupSettlements(
                 groupAccess.requireMemberGroupId(groupId, caller), pageable);
@@ -118,11 +128,13 @@ public class SettlementAccessService {
 
     // Membership is checked first, outside any transaction, by reading the settlement as the
     // caller; only then does SettlementService open its own transaction to change the status.
-    // A settlement's group never changes, so nothing needs re-checking inside that transaction.
+    // A settlement's group, payer and receiver never change, so nothing needs re-checking inside that transaction.
     // The payer and the receiver are notified only by the request that completed the payment,
     // after it is committed; marking it as paid again notifies nobody.
     public SettlementResponse updateSettlementStatus(String settlementId, SettlementStatus status, Caller caller) {
-        GroupView group = requireSettlementGroup(settlementService.getSettlementById(settlementId), caller);
+        SettlementResponse settlement = settlementService.getSettlementById(settlementId);
+        GroupView group = requireSettlementGroup(settlement, caller);
+        requirePayerOrReceiver(settlement, caller);
         StatusChange change = settlementService.changeStatus(settlementId, status);
         if (change.completedNow()) {
             notificationClient.paymentCompleted(change.settlement(), group, caller);
