@@ -201,6 +201,15 @@ Things to know:
 - An entry with a missing field, invalid JSON in `payload`, or a bad `target` is skipped with a warning in the log. It doesn't stop later entries.
 - Keep payloads small (ids and a short summary). The browser can fetch the full details over REST.
 
+**Retention: entries are kept for about five minutes.** Every 30 seconds this service removes every entry older than five minutes from `circleup:realtime-events` (`XTRIM circleup:realtime-events MINID = <Valkey's time - 5 min>`, exact, taken from Valkey's own clock). In practice an entry stays readable for 5 to 5.5 minutes.
+
+- **It applies to every publisher** that uses `circleup:realtime-events`, not only to notifications. Don't trim this stream yourself (no `MAXLEN`/`MINID` on your `XADD`, no `XTRIM`): retention is set here, for everyone.
+- **The stream is not storage.** Anything that must be kept (a chat message, an expense, a location history) must be saved by the service that owns it. Clients that reconnect reload over REST.
+- **Trimming limits what can be read from the stream, not what is on disk.** Valkey stops returning a trimmed entry at once, but its append-only file (AOF) keeps the original `XADD` until Valkey next rewrites that file, and snapshots or backups keep whatever they captured. Don't treat the five minutes as a guarantee that data is erased.
+- If Valkey is unreachable, the cleanup logs a warning and tries again 30 seconds later. Delivery is not affected.
+- **`circleup:group-events` is not affected.** Its readers use consumer groups and catch up after downtime; group-service keeps its length in check.
+- It runs only when `circleup.events.enabled` is `true` (the default), like the stream readers. The code is in `realtime/delivery/RealtimeStreamRetention.java`.
+
 **Group-service events** are read from `circleup:group-events` (the stream group-service already uses):
 
 | `type` | Fields | What happens |

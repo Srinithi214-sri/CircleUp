@@ -3,15 +3,17 @@ package com.circleup.location_service.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,7 +35,7 @@ import com.circleup.location_service.model.LiveLocation;
 import com.circleup.location_service.model.LocationSharingSession;
 import com.circleup.location_service.repository.LiveLocationRepository;
 
-// Business rules of live sharing, with the Valkey repository mocked
+// Business rules of live sharing, with the Valkey repository mocked (its Lua scripts are tested in LiveLocationRepositoryTest)
 @ExtendWith(MockitoExtension.class)
 class LiveLocationServiceTest {
 
@@ -73,18 +75,21 @@ class LiveLocationServiceTest {
     }
 
     @Test
-    void updateStoresThePositionOnlyForTheTimeTheSessionHasLeft() {
-        Instant expiresAt = Instant.now().plus(Duration.ofMinutes(10));
-        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(session(expiresAt, true)));
+    void updateSavesThePositionForTheSessionAndReturnsItsExpiry() {
+        LocationSharingSession session = session(Instant.now().plus(Duration.ofMinutes(10)));
+        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(session));
+        when(repository.saveLiveLocation(eq(session), any())).thenReturn(true);
 
         LiveLocationResponse response = service.updateLocation(USER, GROUP, 12.97, 77.59);
 
-        ArgumentCaptor<Duration> ttl = ArgumentCaptor.forClass(Duration.class);
-        verify(repository).saveLiveLocation(any(), ttl.capture());
-        assertThat(ttl.getValue()).isPositive().isLessThanOrEqualTo(Duration.ofMinutes(10));
+        ArgumentCaptor<LiveLocation> saved = ArgumentCaptor.forClass(LiveLocation.class);
+        verify(repository).saveLiveLocation(eq(session), saved.capture());
+        assertThat(saved.getValue().getLatitude()).isEqualTo(12.97);
+        assertThat(saved.getValue().getLongitude()).isEqualTo(77.59);
         assertThat(response.latitude()).isEqualTo(12.97);
         assertThat(response.longitude()).isEqualTo(77.59);
-        assertThat(response.updatedAt()).isNotNull();
+        assertThat(response.updatedAt()).isEqualTo(saved.getValue().getUpdatedAt());
+        assertThat(response.expiresAt()).isEqualTo(session.getExpiresAt());
     }
 
     @Test
@@ -98,7 +103,7 @@ class LiveLocationServiceTest {
         assertThatThrownBy(() -> service.updateLocation(USER, GROUP, 1, 1))
                 .isInstanceOf(SessionNotFoundException.class);
 
-        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(session(Instant.now().minusSeconds(1), true)));
+        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(session(Instant.now().minusSeconds(1))));
         assertThatThrownBy(() -> service.updateLocation(USER, GROUP, 1, 1))
                 .isInstanceOf(SessionExpiredException.class);
 
@@ -111,15 +116,53 @@ class LiveLocationServiceTest {
     }
 
     @Test
-    void stopRemovesTheSessionAndCannotBeRepeated() {
+    void anUpdateThatLosesTheRaceWithAStopGets409() {
+        // The session was read, then stopped before the save: the script refuses, and the re-read finds it stopped
         when(repository.findSession(GROUP, USER))
-                .thenReturn(Optional.of(session(Instant.now().plus(Duration.ofMinutes(5)), true)));
+                .thenReturn(Optional.of(session(Instant.now().plus(Duration.ofMinutes(5)))))
+                .thenReturn(Optional.empty());
+        when(repository.saveLiveLocation(any(), any())).thenReturn(false);
+        when(repository.isStopped(GROUP, USER)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.updateLocation(USER, GROUP, 1, 1))
+                .isInstanceOf(SessionAlreadyStoppedException.class);
+        verify(repository, times(1)).saveLiveLocation(any(), any());
+    }
+
+    @Test
+    void anUpdateForAReplacedSessionGoesToTheNewSession() {
+        // Stopped and started again between the read and the save: the position goes to the new session
+        LocationSharingSession old = session(Instant.now().plus(Duration.ofMinutes(5)));
+        LocationSharingSession current = session(Instant.now().plus(Duration.ofMinutes(30)));
+        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(old)).thenReturn(Optional.of(current));
+        when(repository.saveLiveLocation(eq(old), any())).thenReturn(false);
+        when(repository.saveLiveLocation(eq(current), any())).thenReturn(true);
+
+        LiveLocationResponse response = service.updateLocation(USER, GROUP, 1, 1);
+
+        assertThat(response.expiresAt()).isEqualTo(current.getExpiresAt());
+    }
+
+    @Test
+    void anUpdateGivesUpAfterTwoRefusedSaves() {
+        when(repository.findSession(GROUP, USER))
+                .thenReturn(Optional.of(session(Instant.now().plus(Duration.ofMinutes(5)))));
+        when(repository.saveLiveLocation(any(), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.updateLocation(USER, GROUP, 1, 1))
+                .isInstanceOf(SessionNotFoundException.class);
+        verify(repository, times(2)).saveLiveLocation(any(), any());
+    }
+
+    @Test
+    void stopRemovesTheSessionAndCannotBeRepeated() {
+        LocationSharingSession session = session(Instant.now().plus(Duration.ofMinutes(5)));
+        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(session));
+        when(repository.removeSharing(session)).thenReturn(true);
 
         service.stopSharing(USER, GROUP);
 
-        ArgumentCaptor<Duration> markerTtl = ArgumentCaptor.forClass(Duration.class);
-        verify(repository).removeSharing(eq(GROUP), eq(USER), markerTtl.capture());
-        assertThat(markerTtl.getValue()).isPositive().isLessThanOrEqualTo(Duration.ofMinutes(5));
+        verify(repository).removeSharing(session);
 
         when(repository.findSession(GROUP, USER)).thenReturn(Optional.empty());
         when(repository.isStopped(GROUP, USER)).thenReturn(true);
@@ -127,19 +170,36 @@ class LiveLocationServiceTest {
     }
 
     @Test
-    void groupLocationsNeverIncludeAnotherGroup() {
+    void twoStopsAtOnceGiveOneStopAndOne409() {
+        // The other stop removed the session after this one read it
+        when(repository.findSession(GROUP, USER))
+                .thenReturn(Optional.of(session(Instant.now().plus(Duration.ofMinutes(5)))))
+                .thenReturn(Optional.empty());
+        when(repository.removeSharing(any())).thenReturn(false);
+        when(repository.isStopped(GROUP, USER)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.stopSharing(USER, GROUP)).isInstanceOf(SessionAlreadyStoppedException.class);
+    }
+
+    @Test
+    void groupLocationsCarryTheirSessionExpiryAndNeverIncludeAnotherGroup() {
         UUID otherUser = UUID.randomUUID();
-        when(repository.findActiveMemberIds(eq(GROUP), any())).thenReturn(List.of(USER, otherUser));
-        when(repository.findLiveLocations(eq(GROUP), anyList())).thenReturn(List.of(
+        Instant userExpiry = Instant.now().plus(Duration.ofMinutes(15)).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        Map<UUID, Instant> expiries = new LinkedHashMap<>();
+        expiries.put(USER, userExpiry);
+        expiries.put(otherUser, userExpiry.plusSeconds(60));
+        when(repository.findActiveSessionExpiries(eq(GROUP), any())).thenReturn(expiries);
+        when(repository.findLiveLocations(eq(GROUP), eq(expiries.keySet()))).thenReturn(List.of(
                 new LiveLocation(USER, GROUP, 1, 2, Instant.now()),
                 new LiveLocation(otherUser, OTHER_GROUP, 3, 4, Instant.now())));
 
         List<LiveLocationResponse> locations = service.getActiveGroupLocations(GROUP);
 
         assertThat(locations).extracting(LiveLocationResponse::userId).containsExactly(USER);
+        assertThat(locations).extracting(LiveLocationResponse::expiresAt).containsExactly(userExpiry);
     }
 
-    private static LocationSharingSession session(Instant expiresAt, boolean active) {
-        return new LocationSharingSession(UUID.randomUUID(), USER, GROUP, expiresAt.minus(Duration.ofHours(1)), expiresAt, active);
+    private static LocationSharingSession session(Instant expiresAt) {
+        return new LocationSharingSession(UUID.randomUUID(), USER, GROUP, expiresAt.minus(Duration.ofHours(1)), expiresAt, true);
     }
 }

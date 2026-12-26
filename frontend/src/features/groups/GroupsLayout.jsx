@@ -63,8 +63,12 @@ export default function GroupsLayout() {
       openJoin: () => setJoinOpen(true),
       inviteOpen,
       closeInvite: () => setInviteOpen(false),
+      // Live updates for one circle over the bell's connection: subscribeGroup(groupId, onMessage)
+      // returns the function that stops them. liveStatus is "live" or "offline" (reload after a drop).
+      subscribeGroup: notifications.subscribeGroup,
+      liveStatus: notifications.status,
     }),
-    [session, circles.data, circles.reload, inviteOpen],
+    [session, circles.data, circles.reload, inviteOpen, notifications.subscribeGroup, notifications.status],
   );
 
   const noCircles = circles.data?.items?.length === 0;

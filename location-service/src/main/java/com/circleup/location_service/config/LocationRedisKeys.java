@@ -14,6 +14,7 @@ import java.util.UUID;
  * location:group:{groupId}:sharing     sorted set of the group's sharing users, scored by expiry (epoch ms)
  * location:pin:{pinId}                 a one-time location pin
  * location:group:{groupId}:pins        sorted set of the group's pin IDs, scored by expiry (epoch ms)
+ * location:publish-throttle:{sessionId} marker, a few seconds: an update event was just published
  * </pre>
  *
  * The session, live and stopped keys expire when the sharing duration ends; the group index
@@ -53,5 +54,10 @@ public final class LocationRedisKeys {
 
     public static String groupPins(UUID groupId) {
         return PREFIX + "group:" + groupId + ":pins";
+    }
+
+    /** Marker: a LIVE_LOCATION_UPDATED event was published for this session in the last few seconds. */
+    public static String publishThrottle(UUID sessionId) {
+        return PREFIX + "publish-throttle:" + sessionId;
     }
 }

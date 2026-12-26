@@ -1,6 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { getGroupExpenses } from '../../expenses/api.js';
+import LocationMap from '../../locations/LocationMap.jsx';
+import LocationPins from '../../locations/LocationPins.jsx';
+import LocationSharing from '../../locations/LocationSharing.jsx';
+import { useGroupLocations } from '../../locations/useGroupLocations.js';
+import { useGroupPins } from '../../locations/useGroupPins.js';
 import { getCircle, getInviteCode } from '../api.js';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
 import { ChevronLeftIcon, PeopleIcon } from '../components/Icons.jsx';
@@ -23,7 +28,7 @@ export default function CircleRoute() {
 
 function CirclePage({ groupId }) {
   const navigate = useNavigate();
-  const { session, myId, reloadCircles, inviteOpen, closeInvite } = useOutletContext();
+  const { session, myId, reloadCircles, inviteOpen, closeInvite, subscribeGroup, liveStatus } = useOutletContext();
   const [membersOpen, setMembersOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const base = `/groups/${groupId}`;
@@ -47,6 +52,26 @@ function CirclePage({ groupId }) {
     [session.token, groupId],
   );
   const expenses = useLoad(loadExpenses);
+
+  const live = useGroupLocations(groupId, session.token, subscribeGroup, liveStatus);
+  const members = circle.data?.members;
+  const memberNames = useMemo(() => new Map(members?.map((m) => [lower(m.userId), m.name])), [members]);
+  const mapLocations = useMemo(
+    () =>
+      live.locations.map(({ userId, latitude, longitude }) => ({
+        userId,
+        name: memberNames.get(lower(userId)) ?? 'Member',
+        latitude,
+        longitude,
+      })),
+    [live.locations, memberNames],
+  );
+  const pins = useGroupPins(groupId, session.token);
+  const mapPins = useMemo(
+    () => pins.pins.map((pin) => ({ ...pin, name: memberNames.get(lower(pin.userId)) ?? 'Member' })),
+    [pins.pins, memberNames],
+  );
+  const myLiveLocation = live.locations.find((l) => lower(l.userId) === myId);
 
   const changed = useCallback(() => {
     circle.reload();
@@ -109,6 +134,26 @@ function CirclePage({ groupId }) {
           </button>
         </div>
       </header>
+
+      <section className="circle-locations" aria-labelledby="circle-locations-title">
+        <div className="circle-locations__header">
+          <h2 id="circle-locations-title" className="circle-locations__title">Live locations</h2>
+          {liveStatus === 'offline' && <span className="circle-locations__status">Reconnecting…</span>}
+        </div>
+        <LocationSharing groupId={groupId} token={session.token} myLiveLocation={myLiveLocation} />
+        <LocationPins groupId={groupId} token={session.token} pins={pins} />
+        {live.error && (
+          <div className="banner banner--error circle-locations__error" role="alert">
+            <p>{describeError(live.error, { 403: CIRCLE_GONE })}</p>
+            <button type="button" className="button button--small" onClick={live.refresh}>Try again</button>
+          </div>
+        )}
+        <LocationMap
+          locations={mapLocations}
+          pins={mapPins}
+          emptyText={live.loading && mapLocations.length === 0 ? 'Loading locations…' : undefined}
+        />
+      </section>
 
       <Thread circle={data} expenses={expenses} myId={myId} base={base} />
 

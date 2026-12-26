@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuthRedirect } from '../groups/hooks.js';
 import { getNotifications, markNotificationRead } from './api.js';
-import { connectLive } from './live.js';
+import { connectLive, createGroupTopics } from './live.js';
 
 const MAX_SHOWN = 50; // the same as GET /notifications returns
 
@@ -11,12 +11,17 @@ const MAX_SHOWN = 50; // the same as GET /notifications returns
  * it still turns up the next time the list loads (on opening the panel, and on reconnecting).
  *
  * onAccessEnded(groupId) runs when you're removed from a circle, so the screen can close it.
+ *
+ * The same connection also carries the circles' own live updates: subscribeGroup(groupId, onMessage)
+ * listens to /topic/groups/{groupId} and returns a function to stop.
  */
 export function useNotifications(token, { onAccessEnded }) {
   const onAuthError = useAuthRedirect();
   const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
   const [status, setStatus] = useState('connecting');
+  // Created once, before any connection: a circle screen may subscribe before the socket is open
+  const [groupTopics] = useState(createGroupTopics);
   const accessEnded = useRef(onAccessEnded);
   accessEnded.current = onAccessEnded;
 
@@ -36,6 +41,7 @@ export function useNotifications(token, { onAccessEnded }) {
   useEffect(() => {
     let wasLive = false;
     return connectLive(token, {
+      groupTopics,
       onStatus: (next) => {
         setStatus(next);
         // Back after a drop: fetch the list once, for anything pushed while we were away
@@ -54,7 +60,7 @@ export function useNotifications(token, { onAccessEnded }) {
         }
       },
     });
-  }, [token, reload]);
+  }, [token, reload, groupTopics]);
 
   // Shown as read straight away; put back if the server refuses
   const markRead = useCallback(
@@ -73,5 +79,5 @@ export function useNotifications(token, { onAccessEnded }) {
   );
 
   const unread = items?.filter((n) => !n.read).length ?? 0;
-  return { items, error, status, unread, reload, markRead };
+  return { items, error, status, unread, reload, markRead, subscribeGroup: groupTopics.subscribe };
 }

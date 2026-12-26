@@ -185,4 +185,16 @@ routes:
       nodes:
         "media-service:8085": 1
 
+  # location-service does not register with Eureka either. "/api/locations/*" covers live sharing
+  # (/api/locations/live/...) and pins (/api/locations/pins/...). No rewrite: the path reaches the service unchanged.
+  - id: location-service
+    uris:
+      - /api/locations
+      - /api/locations/*
+    plugin_config_id: logged-in
+    upstream:
+      type: roundrobin
+      nodes:
+        "location-service:8087": 1
+
 #END

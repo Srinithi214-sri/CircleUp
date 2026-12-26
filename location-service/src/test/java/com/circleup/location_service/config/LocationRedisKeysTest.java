@@ -26,6 +26,8 @@ class LocationRedisKeysTest {
                 .isEqualTo("location:pin:22222222-2222-2222-2222-222222222222");
         assertThat(LocationRedisKeys.groupPins(GROUP))
                 .isEqualTo("location:group:11111111-1111-1111-1111-111111111111:pins");
+        assertThat(LocationRedisKeys.publishThrottle(USER))
+                .isEqualTo("location:publish-throttle:22222222-2222-2222-2222-222222222222");
     }
 
     @Test

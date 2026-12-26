@@ -285,6 +285,29 @@ services:
       - circleup-network
     restart: unless-stopped
 
+  # Live location sharing and one-time pins, kept in Valkey (no database); checks group membership
+  # over gRPC and adds live events to circleup:realtime-events, which notification-service delivers.
+  # Not registered with Eureka: APISIX reaches it at location-service:8087 (route "location-service").
+  location-service:
+    build: ./location-service
+    environment:
+      SPRING_DATA_REDIS_HOST: valkey
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+    secrets:
+      - jwt_public_key
+    ports:
+      - "8087:8087"
+    depends_on:
+      valkey:
+        condition: service_healthy
+      # "started", not "healthy": group-service has no healthcheck
+      group-service:
+        condition: service_started
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
   apisix:
     extends:
       file: api-gateway/docker-compose.yaml
