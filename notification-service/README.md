@@ -9,7 +9,7 @@ This service does two jobs:
  who calls it                         what it does                     what it uses
  browsers   REST /notifications  ──▶  save and list notifications ──▶  Postgres notify_db
  expense-service   gRPC :9091    ──▶                              ──▶  group-service (gRPC: who is a member)
- browsers   WebSocket /ws        ◀─▶  live updates, call signals  ◀──  Valkey (circleup:realtime-events, ...)
+ browsers   WebSocket /notification/ws ◀─▶  live updates, call signals  ◀──  Valkey (circleup:realtime-events, ...)
 ```
 
 - Port: **8086** for REST and the WebSocket, **9091** for gRPC
@@ -52,13 +52,13 @@ The notification is saved first and pushed second. If the push is lost (Valkey d
 
 ## 1. Connecting from a browser
 
-The browser opens a WebSocket to `/ws` and speaks **STOMP** on top of it. Use [`@stomp/stompjs`](https://www.npmjs.com/package/@stomp/stompjs):
+The browser opens a WebSocket to `/notification/ws` and speaks **STOMP** on top of it. Use [`@stomp/stompjs`](https://www.npmjs.com/package/@stomp/stompjs):
 
 ```js
 import { Client } from '@stomp/stompjs';
 
 const client = new Client({
-  brokerURL: 'ws://localhost:9080/ws',          // through APISIX; ws://localhost:8086/ws to skip the gateway
+  brokerURL: 'ws://localhost:9080/notification/ws',          // through APISIX; ws://localhost:8086/notification/ws to skip the gateway
   connectHeaders: { Authorization: `Bearer ${token}` },   // the same token you send to the REST APIs
   heartbeatIncoming: 10000,
   heartbeatOutgoing: 10000,
@@ -264,7 +264,7 @@ Tests (no Docker, Postgres, Valkey or group-service needed; they use an in-memor
 
 | Package | What it does |
 |---|---|
-| `config` | Security (REST, gRPC, and letting the `/ws` handshake through), the gRPC client for group-service |
+| `config` | Security (REST, gRPC, and letting the `/notification/ws` handshake through), the gRPC client for group-service |
 | `controller` | `GET /notifications`, mark as read, and the gRPC endpoint other services call |
 | `service` | Saves notifications for the right members, then pushes each one live |
 | `events` | Deletes a deleted group's notifications (reads `circleup:group-events` with a consumer group) |
