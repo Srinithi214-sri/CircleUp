@@ -1,3 +1,5 @@
+import { clearToken, getAccessToken, getRefreshToken, isExpired, saveTokens } from './auth.js';
+
 // Talks to the APISIX gateway. Every service sits behind it, so this is the only address the app needs.
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:9080').replace(/\/$/, '');
 
@@ -13,7 +15,7 @@ export class ApiError extends Error {
 
 const OFFLINE_MESSAGE = "Can't reach CircleUp. Check that the backend is running, then try again.";
 
-export async function request(path, { method = 'GET', body, token, headers: extraHeaders } = {}) {
+async function send(path, { method = 'GET', body, token, headers: extraHeaders } = {}) {
   const headers = { ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -59,10 +61,90 @@ function toApiError(status, text) {
   return new ApiError(status, message, fieldErrors, data && typeof data === 'object' ? data : null);
 }
 
-/** POST /users/login: the response body is the JWT itself, as plain text. */
+/**
+ * Sends a request. When it needs a login (a token was passed), it uses the newest saved access token,
+ * and if the gateway still answers 401 it refreshes once and tries again.
+ */
+export async function request(path, options = {}) {
+  if (!options.token) return send(path, options);
+
+  const token = await currentToken();
+  try {
+    return await send(path, { ...options, token });
+  } catch (error) {
+    if (error.status !== 401) throw error;
+    return send(path, { ...options, token: await refreshTokens(token) });
+  }
+}
+
+/** An access token that still works, refreshed first if it has run out. */
+export async function currentToken() {
+  const token = getAccessToken();
+  return token && !isExpired(token) ? token : refreshTokens(token);
+}
+
+// A refresh token works only once, so two refreshes must never run together:
+// "refreshing" covers requests in this tab, the browser lock covers other tabs.
+let refreshing = null;
+
+function refreshTokens(oldToken) {
+  refreshing ??= oneTabAtATime(() => refreshNow(oldToken)).finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+function oneTabAtATime(run) {
+  return navigator.locks ? navigator.locks.request('circleup.refresh', run) : run();
+}
+
+async function refreshNow(oldToken) {
+  // Another tab may have refreshed while we waited for the lock
+  const saved = getAccessToken();
+  if (saved && saved !== oldToken && !isExpired(saved)) return saved;
+
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) throw new ApiError(401, 'Your session has ended. Log in again.');
+
+  let tokens;
+  try {
+    tokens = JSON.parse(await send('/users/refresh', { method: 'POST', body: { refreshToken } }));
+  } catch (error) {
+    if (error.status === 401 && (await otherTabRefreshed(refreshToken))) return getAccessToken();
+    throw error;
+  }
+  // Logged out while the answer was on its way: don't log back in
+  if (getRefreshToken() !== refreshToken) throw new ApiError(401, 'Your session has ended. Log in again.');
+  saveTokens(tokens);
+  return tokens.accessToken;
+}
+
+// What one tab saves in localStorage reaches the others a moment later. So a refused refresh token may
+// just mean another tab used it first: give that tab's new tokens up to a second to show up here.
+async function otherTabRefreshed(usedToken) {
+  for (let i = 0; i < 10; i++) {
+    const saved = getRefreshToken();
+    if (saved !== usedToken) return saved !== null; // null: logged out in the other tab
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
+/** POST /users/login: returns { accessToken, refreshToken, tokenType, expiresIn }. */
 export async function login(email, password) {
-  const token = await request('/users/login', { method: 'POST', body: { email, password } });
-  return token.trim();
+  return JSON.parse(await request('/users/login', { method: 'POST', body: { email, password } }));
+}
+
+/** Logs out here straight away, and tells the server to cancel the refresh token. */
+export async function logout() {
+  const refreshToken = getRefreshToken();
+  clearToken();
+  if (!refreshToken) return;
+  try {
+    await send('/users/logout', { method: 'POST', body: { refreshToken } });
+  } catch {
+    // Offline: this browser is logged out anyway, and the refresh token expires by itself
+  }
 }
 
 /** POST /users/register: creates the account. It returns the user but no token, so log in afterwards. */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { clearToken, readSession, rememberDestination } from '../../../auth.js';
+import { logout } from '../../../api.js';
+import { readSession, rememberDestination } from '../../../auth.js';
 import Wordmark from '../../../components/Wordmark.jsx';
 import { acceptInvite } from '../api.js';
 import { describeInviteError } from '../errors.js';
@@ -30,7 +31,7 @@ export default function InvitePage() {
 
   // An email invite only works for the account with that address: log out, and come back here after logging in
   function switchAccount() {
-    clearToken();
+    logout();
     rememberDestination(`/invite/${encodeURIComponent(token)}`);
     navigate('/login', { replace: true });
   }

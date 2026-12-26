@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { login, register } from '../api.js';
-import { saveToken, takeDestination } from '../auth.js';
+import { saveTokens, takeDestination } from '../auth.js';
 import Field from '../components/Field.jsx';
 import PasswordField from '../components/PasswordField.jsx';
 
@@ -127,7 +127,7 @@ export default function RegisterPage() {
 
     // Registering doesn't return a token, so log in with the same details and go straight in.
     try {
-      saveToken(await login(email, values.password));
+      saveTokens(await login(email, values.password));
       navigate(takeDestination(), { replace: true });
     } catch {
       navigate('/login', {

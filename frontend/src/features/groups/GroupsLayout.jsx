@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Outlet, useNavigate, useParams } from 'react-router';
-import { clearToken, readSession } from '../../auth.js';
+import { logout } from '../../api.js';
+import { readSession } from '../../auth.js';
 import NotificationsPanel from '../notifications/NotificationsPanel.jsx';
 import { useNotifications } from '../notifications/useNotifications.js';
 import { getMyCircles } from './api.js';
@@ -38,7 +39,7 @@ export default function GroupsLayout() {
   });
 
   const logOut = useCallback(() => {
-    clearToken();
+    logout();
     navigate('/login', { replace: true });
   }, [navigate]);
 

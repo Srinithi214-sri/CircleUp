@@ -22,9 +22,9 @@ The dev server must run on port 5173 (or 3000): those are the only origins the g
 | Screen | Calls | Then |
 | --- | --- | --- |
 | Register | `POST /users/register`, then `POST /users/login` with the same details. The phone number is optional and sent as `+919876543210` (no spaces), so one number can't be registered twice in different formats | saves the token, opens the dashboard |
-| Log in | `POST /users/login` (the response body is the JWT) | saves the token, opens the dashboard (or the invite link you opened before logging in) |
+| Log in | `POST /users/login` (returns an access token and a refresh token) | saves both tokens, opens the dashboard (or the invite link you opened before logging in) |
 
-The token is kept in `localStorage` under `circleup.token`. The app reads your name and id from it, and treats it as gone once its `exp` time has passed. Any 401 from the gateway logs you out.
+The access token is kept in `localStorage` under `circleup.token`, and the refresh token under `circleup.refreshToken`. The app reads your name and id from the access token. It lasts 15 minutes; `request()` in `src/api.js` gets a new pair from `POST /users/refresh` when it runs out, or when the gateway answers 401. If that is refused too, you're sent to log in. Logging out also calls `POST /users/logout`, which cancels the refresh token.
 
 ## Circles (group-service)
 
