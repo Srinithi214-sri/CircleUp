@@ -303,6 +303,37 @@ class LiveLocationRepositoryTest {
         assertThat(payload.get("userId").asString()).isEqualTo(session.getUserId().toString());
     }
 
+    @Test
+    void deleteUserPinsRemovesOnlyThatUsersPinsInThatGroupUpToTheGivenTime() {
+        UUID group = UUID.randomUUID();
+        UUID otherGroup = UUID.randomUUID();
+        UUID user = UUID.randomUUID();
+        OneTimeLocationPin first = pin(group, Duration.ofHours(24));
+        OneTimeLocationPin second = pin(group, Duration.ofHours(24));
+        OneTimeLocationPin someoneElses = pin(group, Duration.ofHours(24));
+        OneTimeLocationPin inOtherGroup = pin(otherGroup, Duration.ofHours(24));
+        OneTimeLocationPin later = pin(group, Duration.ofHours(24));
+        first.setUserId(user);
+        second.setUserId(user);
+        inOtherGroup.setUserId(user);
+        later.setUserId(user);
+        Instant cutoff = first.getCreatedAt().plusSeconds(1);
+        later.setCreatedAt(cutoff.plusSeconds(1));
+        List.of(first, second, someoneElses, inOtherGroup, later).forEach(pinRepository::save);
+
+        assertThat(pinRepository.deleteUserPins(group, user, cutoff)).isEqualTo(2);
+
+        assertThat(pinRepository.findActivePins(group, Instant.now()))
+                .extracting(OneTimeLocationPin::getPinId)
+                .containsExactlyInAnyOrder(someoneElses.getPinId(), later.getPinId());
+        assertThat(redis.hasKey(LocationRedisKeys.pin(first.getPinId()))).isFalse();
+        assertThat(redis.opsForZSet().score(LocationRedisKeys.groupPins(group), first.getPinId().toString())).isNull();
+        assertThat(pinRepository.findActivePins(otherGroup, Instant.now()))
+                .extracting(OneTimeLocationPin::getPinId).containsExactly(inOtherGroup.getPinId());
+        // Nothing left to delete: a repeated event is harmless
+        assertThat(pinRepository.deleteUserPins(group, user, cutoff)).isZero();
+    }
+
     private OneTimeLocationPin pin(UUID group, Duration lifetime) {
         UUID pinId = UUID.randomUUID();
         createdKeys.addAll(List.of(LocationRedisKeys.pin(pinId), LocationRedisKeys.groupPins(group)));

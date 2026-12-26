@@ -7,7 +7,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import com.circleup.location_service.controller.TestJwt;
 
-@SpringBootTest
+// The group-events reader is off: it would create a consumer group on the real shared stream
+@SpringBootTest(properties = "location.group-events.enabled=false")
 class LocationServiceApplicationTests {
 
 	// Use the test public key, so the context does not depend on the real key file in demo/secrets

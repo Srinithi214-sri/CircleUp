@@ -43,6 +43,16 @@ public class LocationPinService {
         return LocationPinResponse.from(pin);
     }
 
+    /**
+     * Deletes the pins a removed member shared with the group up to {@code removedAt}. Pins created
+     * later (the user rejoined) and pins in other groups are kept.
+     *
+     * @return how many pins were deleted
+     */
+    public int removePinsOfRemovedMember(UUID groupId, UUID userId, Instant removedAt) {
+        return repository.deleteUserPins(groupId, userId, removedAt);
+    }
+
     /** The group's pins that have not expired, newest first. Never includes another group's pins. */
     public List<LocationPinResponse> getActivePins(UUID groupId) {
         Instant now = Instant.now();

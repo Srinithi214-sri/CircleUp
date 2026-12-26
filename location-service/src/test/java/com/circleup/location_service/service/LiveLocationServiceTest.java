@@ -50,6 +50,44 @@ class LiveLocationServiceTest {
     private LiveLocationService service;
 
     @Test
+    void removedMembersSessionStartedBeforeTheRemovalIsStopped() {
+        LocationSharingSession session = activeSession(Instant.now().minusSeconds(60));
+        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(session));
+        when(repository.removeSharing(session)).thenReturn(true);
+
+        assertThat(service.endSharingOfRemovedMember(GROUP, USER, Instant.now())).isTrue();
+        verify(repository).removeSharing(session);
+    }
+
+    @Test
+    void removedMemberWithoutASessionOrWithALaterSessionIsLeftAlone() {
+        Instant removedAt = Instant.now();
+        when(repository.findSession(GROUP, USER)).thenReturn(Optional.empty());
+        assertThat(service.endSharingOfRemovedMember(GROUP, USER, removedAt)).isFalse();
+
+        // Started after the removal: the member rejoined, so an old or repeated event must not stop it
+        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(activeSession(removedAt.plusSeconds(5))));
+        assertThat(service.endSharingOfRemovedMember(GROUP, USER, removedAt)).isFalse();
+
+        verify(repository, never()).removeSharing(any());
+    }
+
+    @Test
+    void removedMembersSessionIsReadAgainWhenItChangedBeforeTheStop() {
+        LocationSharingSession first = activeSession(Instant.now().minusSeconds(60));
+        LocationSharingSession second = activeSession(Instant.now().minusSeconds(30));
+        when(repository.findSession(GROUP, USER)).thenReturn(Optional.of(first), Optional.of(second));
+        when(repository.removeSharing(first)).thenReturn(false);
+        when(repository.removeSharing(second)).thenReturn(true);
+
+        assertThat(service.endSharingOfRemovedMember(GROUP, USER, Instant.now())).isTrue();
+    }
+
+    private static LocationSharingSession activeSession(Instant startedAt) {
+        return new LocationSharingSession(UUID.randomUUID(), USER, GROUP, startedAt, startedAt.plusSeconds(3600), true);
+    }
+
+    @Test
     void startSavesASessionThatExpiresAfterTheChosenDuration() {
         when(repository.saveNewSession(any(), any())).thenReturn(true);
 
