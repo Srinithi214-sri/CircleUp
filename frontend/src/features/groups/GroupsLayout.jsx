@@ -71,22 +71,38 @@ export default function GroupsLayout() {
     [circles, navigate],
   );
 
-  const context = useMemo(
-    () => ({
-      session,
-      myId: lower(session.userId),
-      circles: circles.data,
-      reloadCircles: circles.reload,
-      openCreate: () => setCreateOpen(true),
-      openJoin: () => setJoinOpen(true),
-      inviteOpen,
-      closeInvite: () => setInviteOpen(false),
-      chatSocket,
-      chatStatus,
-      notifications,
-    }),
-    [session, circles.data, circles.reload, inviteOpen, chatSocket, chatStatus, notifications],
-  );
+ const context = useMemo(
+  () => ({
+    session,
+    myId: lower(session.userId),
+    circles: circles.data,
+    reloadCircles: circles.reload,
+    openCreate: () => setCreateOpen(true),
+    openJoin: () => setJoinOpen(true),
+    inviteOpen,
+    closeInvite: () => setInviteOpen(false),
+
+    // Location / notification live updates
+    subscribeGroup: notifications.subscribeGroup,
+    liveStatus: notifications.status,
+
+    // Chat live updates
+    chatSocket,
+    chatStatus,
+    notifications,
+  }),
+  [
+    session,
+    circles.data,
+    circles.reload,
+    inviteOpen,
+    notifications.subscribeGroup,
+    notifications.status,
+    chatSocket,
+    chatStatus,
+    notifications,
+  ],
+);
 
   const noCircles = circles.data?.items?.length === 0;
 

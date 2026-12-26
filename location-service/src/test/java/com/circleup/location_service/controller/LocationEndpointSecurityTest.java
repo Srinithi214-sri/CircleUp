@@ -138,7 +138,7 @@ class LocationEndpointSecurityTest {
     void everyLocationUpdateChecksMembership() throws Exception {
         member(true);
         when(liveLocationService.updateLocation(eq(USER_ID), eq(GROUP), anyDouble(), anyDouble()))
-                .thenReturn(new LiveLocationResponse(USER_ID, GROUP, 12.9, 77.6, Instant.now()));
+                .thenReturn(new LiveLocationResponse(USER_ID, GROUP, 12.9, 77.6, Instant.now(), Instant.now().plusSeconds(600)));
         String body = "{\"groupId\":\"" + GROUP + "\",\"latitude\":12.9,\"longitude\":77.6}";
 
         send(put("/api/locations/live"), body).andExpect(status().isOk());

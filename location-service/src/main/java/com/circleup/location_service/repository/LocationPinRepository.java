@@ -78,6 +78,26 @@ public class LocationPinRepository {
                 .toList();
     }
 
+    /**
+     * Deletes the user's active pins in the group created at or before {@code createdUpTo}: the pin
+     * keys and their index entries. Other users' pins and other groups are not touched.
+     *
+     * @return how many pins were deleted
+     */
+    public int deleteUserPins(UUID groupId, UUID userId, Instant createdUpTo) {
+        List<OneTimeLocationPin> pins = findActivePins(groupId, Instant.now()).stream()
+                .filter(pin -> groupId.equals(pin.getGroupId()) && userId.equals(pin.getUserId()))
+                .filter(pin -> !pin.getCreatedAt().isAfter(createdUpTo))
+                .toList();
+        if (pins.isEmpty()) {
+            return 0;
+        }
+        redis.delete(pins.stream().map(pin -> LocationRedisKeys.pin(pin.getPinId())).toList());
+        redis.opsForZSet().remove(LocationRedisKeys.groupPins(groupId),
+                pins.stream().map(pin -> pin.getPinId().toString()).toArray());
+        return pins.size();
+    }
+
     // The index lives as long as its newest pin, so a quiet group leaves nothing behind
     private void expireIndexWithLastMember(String index) {
         Set<TypedTuple<String>> last = redis.opsForZSet().reverseRangeWithScores(index, 0, 0);

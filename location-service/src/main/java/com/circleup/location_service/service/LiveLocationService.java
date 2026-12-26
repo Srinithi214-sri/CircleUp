@@ -3,6 +3,7 @@ package com.circleup.location_service.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -28,6 +29,9 @@ public class LiveLocationService {
     /** The app offers 15, 60, 480 and 1440 minutes; any custom value in this range is allowed too. */
     static final int MIN_DURATION_MINUTES = 1;
     static final int MAX_DURATION_MINUTES = 1440;
+
+    /** Reads of the session per update or stop, when it changed between the read and the save. */
+    private static final int SAVE_ATTEMPTS = 2;
 
     private final LiveLocationRepository repository;
 
@@ -66,17 +70,20 @@ public class LiveLocationService {
      */
     public LiveLocationResponse updateLocation(UUID userId, UUID groupId, double latitude, double longitude) {
         validateCoordinates(latitude, longitude);
-        LocationSharingSession session = requireActiveSession(userId, groupId);
 
-        Instant now = Instant.now();
-        Duration remaining = Duration.between(now, session.getExpiresAt());
-        if (!remaining.isPositive()) {
-            throw new SessionExpiredException(groupId);
+        // The save only happens while the session just read still exists. If a stop (or a stop and a
+        // new start) got in between, the session is read again: that gives the usual 404/409/410, or
+        // the position goes to the new session.
+        for (int attempt = 1; ; attempt++) {
+            LocationSharingSession session = requireActiveSession(userId, groupId);
+            LiveLocation location = new LiveLocation(userId, groupId, latitude, longitude, Instant.now());
+            if (repository.saveLiveLocation(session, location)) {
+                return LiveLocationResponse.from(location, session.getExpiresAt());
+            }
+            if (attempt == SAVE_ATTEMPTS) {
+                throw new SessionNotFoundException(groupId);
+            }
         }
-
-        LiveLocation location = new LiveLocation(userId, groupId, latitude, longitude, now);
-        repository.saveLiveLocation(location, remaining);
-        return LiveLocationResponse.from(location);
     }
 
     /**
@@ -87,20 +94,52 @@ public class LiveLocationService {
      * @throws SessionExpiredException        the session's time is up
      */
     public void stopSharing(UUID userId, UUID groupId) {
-        LocationSharingSession session = requireActiveSession(userId, groupId);
-        repository.removeSharing(groupId, userId, Duration.between(Instant.now(), session.getExpiresAt()));
+        // As in updateLocation: if the session changed in between, read it again
+        for (int attempt = 1; ; attempt++) {
+            LocationSharingSession session = requireActiveSession(userId, groupId);
+            if (repository.removeSharing(session)) {
+                return;
+            }
+            if (attempt == SAVE_ATTEMPTS) {
+                throw new SessionNotFoundException(groupId);
+            }
+        }
     }
 
     /**
-     * Latest positions of everyone currently sharing with the group. Stopped and expired sessions,
-     * users who have not sent a position yet, and anything from another group are left out.
+     * Ends the sharing of a user who was removed from the group at {@code removedAt}, the same way as
+     * a manual stop (so LOCATION_SHARING_STOPPED is published). A session started after the removal
+     * (the user rejoined) is left alone, so a repeated or replayed event does no harm.
+     *
+     * @return whether a session was ended
+     */
+    public boolean endSharingOfRemovedMember(UUID groupId, UUID userId, Instant removedAt) {
+        for (int attempt = 1; ; attempt++) {
+            LocationSharingSession session = repository.findSession(groupId, userId).orElse(null);
+            if (session == null || !session.isActive() || session.getStartedAt().isAfter(removedAt)) {
+                return false;
+            }
+            if (repository.removeSharing(session)) {
+                return true;
+            }
+            if (attempt == SAVE_ATTEMPTS) {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Latest positions of everyone currently sharing with the group, each with when its session
+     * ends. Stopped and expired sessions, users who have not sent a position yet, and anything from
+     * another group are left out.
      */
     public List<LiveLocationResponse> getActiveGroupLocations(UUID groupId) {
-        List<UUID> sharingUserIds = repository.findActiveMemberIds(groupId, Instant.now());
+        Map<UUID, Instant> expiries = repository.findActiveSessionExpiries(groupId, Instant.now());
 
-        return repository.findLiveLocations(groupId, sharingUserIds).stream()
+        return repository.findLiveLocations(groupId, expiries.keySet()).stream()
                 .filter(location -> groupId.equals(location.getGroupId()))
-                .map(LiveLocationResponse::from)
+                .filter(location -> expiries.containsKey(location.getUserId()))
+                .map(location -> LiveLocationResponse.from(location, expiries.get(location.getUserId())))
                 .toList();
     }
 

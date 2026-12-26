@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import IncomingCall from './features/calls/IncomingCall.jsx';
 import ExpensesRoutes from './features/expenses/ExpensesRoutes.jsx';
+import MediaRoutes from './features/media/MediaRoutes.jsx';
 import GroupsLayout from './features/groups/GroupsLayout.jsx';
 import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
 import CircleRoute from './features/groups/pages/CirclePage.jsx';
@@ -55,6 +56,7 @@ export default function App() {
             <Route path="/groups/:groupId" element={<CircleRoute />} />
           </Route>
           <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
+          <Route path="/groups/:groupId/media/*" element={<MediaRoutes />} />
         </Route>
         <Route path="/chat" element={<Navigate to="/dashboard" replace />} />
         <Route path="/chat/:groupId" element={<ChatGroupRedirect />} />
