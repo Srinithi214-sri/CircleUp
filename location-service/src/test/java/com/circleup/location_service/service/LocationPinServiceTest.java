@@ -39,6 +39,14 @@ class LocationPinServiceTest {
     private LocationPinService service;
 
     @Test
+    void removedMembersPinsAreDeletedThroughTheRepository() {
+        Instant removedAt = Instant.now();
+        when(repository.deleteUserPins(GROUP, USER, removedAt)).thenReturn(2);
+
+        assertThat(service.removePinsOfRemovedMember(GROUP, USER, removedAt)).isEqualTo(2);
+    }
+
+    @Test
     void createSavesAFixedPinThatExpiresExactly24HoursLater() {
         LocationPinResponse response = service.createPin(USER, GROUP, 12.97, 77.59);
 

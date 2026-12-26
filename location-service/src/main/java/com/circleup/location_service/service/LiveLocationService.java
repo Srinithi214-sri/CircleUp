@@ -107,6 +107,28 @@ public class LiveLocationService {
     }
 
     /**
+     * Ends the sharing of a user who was removed from the group at {@code removedAt}, the same way as
+     * a manual stop (so LOCATION_SHARING_STOPPED is published). A session started after the removal
+     * (the user rejoined) is left alone, so a repeated or replayed event does no harm.
+     *
+     * @return whether a session was ended
+     */
+    public boolean endSharingOfRemovedMember(UUID groupId, UUID userId, Instant removedAt) {
+        for (int attempt = 1; ; attempt++) {
+            LocationSharingSession session = repository.findSession(groupId, userId).orElse(null);
+            if (session == null || !session.isActive() || session.getStartedAt().isAfter(removedAt)) {
+                return false;
+            }
+            if (repository.removeSharing(session)) {
+                return true;
+            }
+            if (attempt == SAVE_ATTEMPTS) {
+                return false;
+            }
+        }
+    }
+
+    /**
      * Latest positions of everyone currently sharing with the group, each with when its session
      * ends. Stopped and expired sessions, users who have not sent a position yet, and anything from
      * another group are left out.

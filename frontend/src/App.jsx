@@ -5,6 +5,7 @@ import AuthLayout from './components/AuthLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import ExpensesRoutes from './features/expenses/ExpensesRoutes.jsx';
+import MediaRoutes from './features/media/MediaRoutes.jsx';
 import GroupsLayout from './features/groups/GroupsLayout.jsx';
 import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
 import CircleRoute from './features/groups/pages/CirclePage.jsx';
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="/invite/:token" element={<InvitePage />} />
         <Route path="/groups/:groupId/call" element={<Suspense fallback={null}><CallPage /></Suspense>} />
         <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
+        <Route path="/groups/:groupId/media/*" element={<MediaRoutes />} />
       </Route>
       <Route path="*" element={<Navigate to={readSession() ? '/dashboard' : '/login'} replace />} />
     </Routes>
