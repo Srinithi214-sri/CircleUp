@@ -47,6 +47,34 @@ export async function renewInviteCode(token, groupId) {
   return parse(await request(`/groups/${id(groupId)}/invite`, { method: 'POST', token }));
 }
 
+/**
+ * POST /groups/{id}/invites with { email } or { phone }: a personal invite link that works once and lasts 7 days.
+ * Email: group-service emails the link itself, and only the account with that address can use it.
+ * Phone: the answer carries the link, for the inviter to send from their own phone.
+ * Answers { inviteId, channel, recipient, invitedByName, createdAt, expiresAt, expired, link? }. Owner and admins only.
+ */
+export async function createInvite(token, groupId, { email, phone }) {
+  return parse(await request(`/groups/${id(groupId)}/invites`, { method: 'POST', token, body: { email, phone } }));
+}
+
+/** GET /groups/{id}/invites: the invites nobody has used yet, newest first (without their links). Owner and admins only. */
+export async function getInvites(token, groupId) {
+  return parse(await request(`/groups/${id(groupId)}/invites`, { token }));
+}
+
+/** DELETE /groups/{id}/invites/{inviteId}: the link stops working. Owner and admins only. */
+export async function cancelInvite(token, groupId, inviteId) {
+  await request(`/groups/${id(groupId)}/invites/${id(inviteId)}`, { method: 'DELETE', token });
+}
+
+/**
+ * POST /groups/invites/{token}/accept: joins the circle the invite is for and answers with it.
+ * Refusals carry a "reason": NOT_FOUND (404), USED or EXPIRED (410), WRONG_ACCOUNT (403, with "sentTo").
+ */
+export async function acceptInvite(token, inviteToken) {
+  return parse(await request(`/groups/invites/${id(inviteToken)}/accept`, { method: 'POST', token }));
+}
+
 /** PATCH /groups/{id}/members/{userId}: role is ADMIN or MEMBER. The owner only. */
 export async function changeRole(token, groupId, userId, role) {
   return parse(await request(`/groups/${id(groupId)}/members/${id(userId)}`, { method: 'PATCH', token, body: { role } }));

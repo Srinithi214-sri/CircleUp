@@ -21,10 +21,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Tells the other members of a circle about a new or cancelled event, through notification-service
- * (gRPC SendNotification, see notification.proto). The caller's JWT is captured before the
- * transaction commits and forwarded in the Authorization metadata header; notification-service
- * verifies membership and skips the caller.
+ * Tells the other members of a circle about a new, cancelled or deleted event, through notification-service
+ * (gRPC SendNotification, see notification.proto). The caller's JWT is captured before the transaction
+ * commits and forwarded in the Authorization metadata header; notification-service refuses calls without
+ * it, skips the caller and checks they are a member.
  *
  * <p>Sent only after the transaction commits, so a failed save never notifies anyone. A failed
  * notification never fails the request: the event is already saved, and the failure is logged.
@@ -60,6 +60,11 @@ public class EventNotifier {
     /** "Event cancelled: CircleUp meetup (28 Dec, 18:00)" */
     public void eventCancelledAfterCommit(Event event) {
         notifyAfterCommit(event, "Event cancelled: ");
+    }
+
+    /** "Event deleted: CircleUp meetup (28 Dec, 18:00)" */
+    public void eventDeletedAfterCommit(Event event) {
+        notifyAfterCommit(event, "Event deleted: ");
     }
 
     // Message and caller token are captured now while the event and security context are active;

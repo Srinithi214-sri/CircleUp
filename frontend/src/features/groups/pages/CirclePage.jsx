@@ -3,14 +3,14 @@ import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import GroupChatPanel from '../../chat/components/GroupChatPanel.jsx';
 import { getCircle, getInviteCode } from '../api.js';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
-import { ChevronLeftIcon, PeopleIcon } from '../components/Icons.jsx';
+import { ChevronLeftIcon, PeopleIcon, VideoIcon } from '../components/Icons.jsx';
 import { InviteDialog, InvitePill } from '../components/InviteCode.jsx';
 import MembersPanel from '../components/MembersPanel.jsx';
 import { CIRCLE_GONE, describeError } from '../errors.js';
 import { lower, memberCount, yourRoleText } from '../format.js';
 import { useLoad } from '../hooks.js';
 
-// /groups/:groupId — Primary unified Group Chat experience (Screenshot 2).
+// /groups/:groupId — Primary unified Group Chat experience with Calls, Invites, and Members/Roles.
 // A fresh instance mounts per circle (key={groupId}) while reusing GroupsLayout's single shared STOMP socket.
 export default function CircleRoute() {
   const { groupId } = useParams();
@@ -19,6 +19,7 @@ export default function CircleRoute() {
 
 function CirclePage({ groupId }) {
   const navigate = useNavigate();
+  const base = `/groups/${groupId}`;
   const {
     session,
     myId,
@@ -100,6 +101,10 @@ function CirclePage({ groupId }) {
         </div>
         <div className="circle__header-actions">
           {canSeeCode && code.data?.inviteCode && <InvitePill code={code.data.inviteCode} />}
+          <Link className="pill-button pill-button--outline" to={`${base}/call`}>
+            <VideoIcon />
+            Call
+          </Link>
           <button type="button" className="pill-button pill-button--outline" onClick={() => setMembersOpen(true)}>
             <PeopleIcon />
             Members
@@ -145,6 +150,7 @@ function CirclePage({ groupId }) {
         code={code.data?.inviteCode}
         canSee={canSeeCode}
         ownerName={owner?.name}
+        inviterName={session.name}
         onRenewed={code.reload}
       />
     </main>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { login } from '../api.js';
-import { saveToken, takeDestination } from '../auth.js';
+import { saveTokens, takeDestination } from '../auth.js';
 import Field from '../components/Field.jsx';
 import PasswordField from '../components/PasswordField.jsx';
 
@@ -39,8 +39,7 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      const tokens = await login(values.email.trim(), values.password);
-      saveToken(tokens);
+      saveTokens(await login(values.email.trim(), values.password));
       navigate(takeDestination(), { replace: true });
     } catch (error) {
       setFormError(error.message);

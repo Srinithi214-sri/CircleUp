@@ -50,7 +50,7 @@ class UserServiceTest {
 
     @Test
     void registersUserWithEncryptedPasswordRoleAndStatus() {
-        UserDTO userDTO = validUser("member@example.com", "5551002000", "plain-password");
+        UserDTO userDTO = validUser("member@example.com", "+15551002000", "plain-password");
 
         UserResponse response = userService.registerUser(userDTO);
 
@@ -64,14 +64,23 @@ class UserServiceTest {
 
     @Test
     void rejectsDuplicatePhoneNumber() {
-        userService.registerUser(validUser("first@example.com", "5551002000", "password-one"));
+        userService.registerUser(validUser("first@example.com", "+15551002000", "password-one"));
 
         UserAlreadyExistsException exception = assertThrows(
                 UserAlreadyExistsException.class,
-                () -> userService.registerUser(validUser("second@example.com", "5551002000", "password-two"))
+                () -> userService.registerUser(validUser("second@example.com", "+15551002000", "password-two"))
         );
 
         assertEquals("Phone number is already registered", exception.getMessage());
+        assertEquals(1, users.size());
+    }
+
+    @Test
+    void rejectsTheSameEmailInDifferentCapitalLetters() {
+        userService.registerUser(validUser("first@example.com", null, "password-one"));
+
+        assertThrows(UserAlreadyExistsException.class,
+                () -> userService.registerUser(validUser("First@Example.com", null, "password-two")));
         assertEquals(1, users.size());
     }
 

@@ -19,6 +19,13 @@ export const BellIcon = (p) => (
   </svg>
 );
 
+export const VideoIcon = (p) => (
+  <svg {...base} {...p}>
+    <rect x="2" y="6" width="13" height="12" rx="2" />
+    <path d="m15 11 6-4v10l-6-4" />
+  </svg>
+);
+
 export const PlusIcon = (p) => (
   <svg {...base} strokeWidth={2.2} {...p}><path d="M12 5v14M5 12h14" /></svg>
 );

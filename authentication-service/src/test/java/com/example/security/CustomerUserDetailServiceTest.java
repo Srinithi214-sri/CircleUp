@@ -57,6 +57,11 @@ class CustomerUserDetailServiceTest {
     }
 
     @Test
+    void findsTheUserWhateverCapitalLettersTheyType() {
+        assertEquals("member@example.com", userDetailService.loadUserByUsername("Member@Example.com").getUsername());
+    }
+
+    @Test
     void throwsWhenUserDoesNotExist() {
         UsernameNotFoundException exception = assertThrows(
                 UsernameNotFoundException.class,

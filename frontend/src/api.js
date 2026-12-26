@@ -1,11 +1,5 @@
 // Talks to the APISIX gateway. Every service sits behind it, so this is the only address the app needs.
-import {
-  clearTokens,
-  getAccessToken,
-  getRefreshToken,
-  isJwtShaped,
-  saveTokens,
-} from './tokenStorage.js';
+import { clearToken, getAccessToken, getRefreshToken, isExpired, isJwtShaped, saveTokens } from './auth.js';
 
 export const API_URL = (import.meta.env?.VITE_API_URL ?? 'http://localhost:9080').replace(/\/$/, '');
 
@@ -17,16 +11,16 @@ const PUBLIC_AUTH_PATHS = new Set([
 ]);
 
 export class ApiError extends Error {
-  constructor(status, message, fieldErrors = {}) {
+  // data: the whole error body, for screens that need more than the message (an invite's "reason", say)
+  constructor(status, message, fieldErrors = {}, data = null) {
     super(message);
     this.status = status;
     this.fieldErrors = fieldErrors;
+    this.data = data;
   }
 }
 
 const OFFLINE_MESSAGE = "Can't reach CircleUp. Check that the backend is running, then try again.";
-
-let refreshPromise = null;
 
 function isPublicAuthPath(path) {
   const pathname = String(path).split('?')[0];
@@ -63,45 +57,7 @@ function parseAuthResponse(text) {
   };
 }
 
-/** Single-flight POST /users/refresh so concurrent 401s share one rotation call. */
-export function refreshSession() {
-  if (refreshPromise) return refreshPromise;
-
-  const refreshToken = getRefreshToken();
-  if (!refreshToken) {
-    clearTokens();
-    return Promise.resolve(null);
-  }
-
-  refreshPromise = (async () => {
-    try {
-      const response = await fetch(`${API_URL}/users/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      });
-      if (!response.ok) {
-        clearTokens();
-        return null;
-      }
-      const tokens = parseAuthResponse(await response.text());
-      saveTokens(tokens);
-      return tokens;
-    } catch {
-      clearTokens();
-      return null;
-    } finally {
-      refreshPromise = null;
-    }
-  })();
-
-  return refreshPromise;
-}
-
-export async function request(
-  path,
-  { method = 'GET', body, token, headers: extraHeaders, _retried = false } = {},
-) {
+async function send(path, { method = 'GET', body, token, headers: extraHeaders } = {}) {
   const headers = { ...extraHeaders };
   if (body !== undefined && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
     headers['Content-Type'] = 'application/json';
@@ -125,23 +81,6 @@ export async function request(
   } catch {
     // fetch only throws when no response came back at all: server down, or CORS blocked it.
     throw new ApiError(0, OFFLINE_MESSAGE);
-  }
-
-  if (response.status === 401 && !isPublic && !_retried && getRefreshToken()) {
-    const refreshed = await refreshSession();
-    if (refreshed?.accessToken) {
-      const retryHeaders = { ...extraHeaders };
-      for (const key of Object.keys(retryHeaders)) {
-        if (key.toLowerCase() === 'authorization') delete retryHeaders[key];
-      }
-      return request(path, {
-        method,
-        body,
-        token: refreshed.accessToken,
-        headers: retryHeaders,
-        _retried: true,
-      });
-    }
   }
 
   const text = await response.text();
@@ -170,28 +109,118 @@ function toApiError(status, text) {
      status >= 500 ? 'Something went wrong on our side. Try again in a moment.' :
      `Request failed (${status}).`);
 
-  return new ApiError(status, message, fieldErrors);
+  return new ApiError(status, message, fieldErrors, data && typeof data === 'object' ? data : null);
 }
 
-/** POST /users/login: returns { accessToken, refreshToken, tokenType, expiresIn }. */
+/**
+ * Sends a request. Public auth routes bypass Bearer headers. Protected routes automatically attach
+ * the saved access token (without overwriting an explicit Authorization header) and, if the gateway
+ * answers 401, refresh once across tabs/requests and retry once.
+ */
+export async function request(path, options = {}) {
+  const isPublic = isPublicAuthPath(path);
+  if (isPublic) return send(path, options);
+
+  const explicitAuth = hasAuthorizationHeader(options.headers ?? {});
+  if (explicitAuth) return send(path, options);
+
+  const usedToken = options.token || getAccessToken();
+  try {
+    return await send(path, usedToken ? { ...options, token: usedToken } : options);
+  } catch (error) {
+    if (error.status !== 401 || !getRefreshToken()) throw error;
+    const nextToken = await refreshTokens(usedToken);
+    if (!nextToken) throw error;
+    return send(path, { ...options, token: nextToken });
+  }
+}
+
+/** An access token that still works, refreshed first if it has run out. */
+export async function currentToken() {
+  const token = getAccessToken();
+  return token && !isExpired(token) ? token : refreshTokens(token);
+}
+
+/** Single-flight POST /users/refresh helper returning token pair or null. */
+export async function refreshSession() {
+  try {
+    await refreshTokens(getAccessToken());
+    const accessToken = getAccessToken();
+    const refreshToken = getRefreshToken();
+    return accessToken && refreshToken ? { accessToken, refreshToken } : null;
+  } catch {
+    return null;
+  }
+}
+
+// A refresh token works only once, so two refreshes must never run together:
+// "refreshing" covers requests in this tab, the browser lock covers other tabs.
+let refreshing = null;
+
+function refreshTokens(oldToken) {
+  refreshing ??= oneTabAtATime(() => refreshNow(oldToken)).finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+function oneTabAtATime(run) {
+  return typeof navigator !== 'undefined' && navigator.locks
+    ? navigator.locks.request('circleup.refresh', run)
+    : run();
+}
+
+async function refreshNow(oldToken) {
+  // Another tab may have refreshed while we waited for the lock
+  const saved = getAccessToken();
+  if (saved && saved !== oldToken && !isExpired(saved)) return saved;
+
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) {
+    clearToken();
+    throw new ApiError(401, 'Your session has ended. Log in again.');
+  }
+
+  let tokens;
+  try {
+    tokens = parseAuthResponse(await send('/users/refresh', { method: 'POST', body: { refreshToken } }));
+  } catch (error) {
+    if (error.status === 401 && (await otherTabRefreshed(refreshToken))) return getAccessToken();
+    clearToken();
+    throw error;
+  }
+  // Logged out while the answer was on its way: don't log back in
+  if (getRefreshToken() !== refreshToken) throw new ApiError(401, 'Your session has ended. Log in again.');
+  saveTokens(tokens);
+  return tokens.accessToken;
+}
+
+// What one tab saves in localStorage reaches the others a moment later. So a refused refresh token may
+// just mean another tab used it first: give that tab's new tokens up to a second to show up here.
+async function otherTabRefreshed(usedToken) {
+  for (let i = 0; i < 10; i++) {
+    const saved = getRefreshToken();
+    if (saved !== usedToken) return saved !== null; // null: logged out in the other tab
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
+/** POST /users/login: returns validated { accessToken, refreshToken, tokenType, expiresIn }. */
 export async function login(email, password) {
   const text = await request('/users/login', { method: 'POST', body: { email, password } });
   return parseAuthResponse(text);
 }
 
-/** POST /users/logout: revokes the stored refresh token and clears both local tokens. */
+/** Logs out here straight away, and tells the server to cancel the refresh token. */
 export async function logout() {
   const refreshToken = getRefreshToken();
-  clearTokens();
+  clearToken();
   if (!refreshToken) return;
   try {
-    await fetch(`${API_URL}/users/logout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
+    await send('/users/logout', { method: 'POST', body: { refreshToken } });
   } catch {
-    // Local tokens are already cleared; ignore network errors during sign-out.
+    // Offline: this browser is logged out anyway, and the refresh token expires by itself
   }
 }
 

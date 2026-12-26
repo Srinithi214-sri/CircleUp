@@ -9,7 +9,7 @@ import {
   saveTokens,
 } from './tokenStorage.js';
 
-export { getAccessToken, getRefreshToken, isJwtShaped };
+export { getAccessToken, getRefreshToken, isJwtShaped, saveTokens };
 
 export function saveToken(tokenOrPair, refreshToken) {
   saveTokens(tokenOrPair, refreshToken);
@@ -43,7 +43,18 @@ function decodePayload(token) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-/** The current session, or null when there's no valid access token or it has expired. */
+/** true when the token has run out, or will within 30 seconds. */
+export function isExpired(token) {
+  try {
+    const claims = decodePayload(token);
+    if (!claims?.exp) return false;
+    return claims.exp * 1000 <= Date.now() + 30_000;
+  } catch {
+    return true;
+  }
+}
+
+/** The current session, or null when there's no valid token, or it has expired and can't be refreshed. */
 export function readSession() {
   const token = getAccessToken();
   if (!token) return null;
@@ -54,7 +65,7 @@ export function readSession() {
       return null;
     }
     const claims = decodePayload(token);
-    if (!claims || (claims.exp && claims.exp * 1000 <= Date.now())) {
+    if (!claims || (isExpired(token) && !getRefreshToken())) {
       clearToken();
       return null;
     }

@@ -197,4 +197,13 @@ routes:
       nodes:
         "media-service:8085": 1
 
+  # call-service does not register with Eureka either
+  - id: call-service
+    uri: /calls/*
+    plugin_config_id: logged-in
+    upstream:
+      type: roundrobin
+      nodes:
+        "call-service:8088": 1
+
 #END

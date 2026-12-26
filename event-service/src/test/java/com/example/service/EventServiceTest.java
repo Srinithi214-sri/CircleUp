@@ -265,6 +265,20 @@ class EventServiceTest {
 
         verify(eventRepository).delete(event);
         verify(eventCache).invalidateDeletedEventAfterCommit(event.getEventId(), groupId);
+        verify(eventNotifier).eventDeletedAfterCommit(event);
+    }
+
+    @Test
+    void deletingACancelledEventNotifiesNobodyAgain() {
+        Event event = scheduledEvent(groupId, userId, Instant.now().plus(1, ChronoUnit.DAYS));
+        event.update(event.getTitle(), event.getDescription(), event.getLocation(),
+                event.getStartDateTime(), event.getEndDateTime(), EventStatus.CANCELLED);
+        when(eventRepository.findByIdForUpdate(event.getEventId())).thenReturn(Optional.of(event));
+
+        service.deleteEvent(event.getEventId());
+
+        verify(eventRepository).delete(event);
+        verifyNoInteractions(eventNotifier);
     }
 
     @Test

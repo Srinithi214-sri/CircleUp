@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router';
 import { readSession, rememberDestination } from './auth.js';
 import AuthLayout from './components/AuthLayout.jsx';
@@ -8,6 +9,10 @@ import GroupsLayout from './features/groups/GroupsLayout.jsx';
 import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
 import CircleRoute from './features/groups/pages/CirclePage.jsx';
 import JoinPage from './features/groups/pages/JoinPage.jsx';
+import InvitePage from './features/groups/pages/InvitePage.jsx';
+
+// Loaded only when someone opens a call: LiveKit is large
+const CallPage = lazy(() => import('./features/calls/CallPage.jsx'));
 
 // Logged-in users skip the login/register screens and open the unified Groups + Chat experience.
 function GuestOnly() {
@@ -42,7 +47,7 @@ export default function App() {
         </Route>
       </Route>
       <Route element={<RequireSession />}>
-        {/* Unified Groups + Chat experience (Screenshot 2): chat opens directly inside each group. */}
+        {/* Unified Groups + Chat experience: chat opens directly inside each group. */}
         <Route element={<GroupsLayout />}>
           <Route path="/dashboard" element={<NoCirclePage />} />
           <Route path="/groups/:groupId" element={<CircleRoute />} />
@@ -50,6 +55,9 @@ export default function App() {
         <Route path="/chat" element={<Navigate to="/dashboard" replace />} />
         <Route path="/chat/:groupId" element={<ChatGroupRedirect />} />
         <Route path="/join/:code" element={<JoinPage />} />
+        {/* A personal invite link from an email or a phone message */}
+        <Route path="/invite/:token" element={<InvitePage />} />
+        <Route path="/groups/:groupId/call" element={<Suspense fallback={null}><CallPage /></Suspense>} />
         <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
       </Route>
       <Route path="*" element={<Navigate to={readSession() ? '/dashboard' : '/login'} replace />} />

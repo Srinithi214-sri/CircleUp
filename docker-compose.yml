@@ -89,6 +89,11 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      # Email invites go out from this Gmail account; left empty, only phone invites and codes work
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD:-}
+      # Where invite links point: the frontend's address
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
     secrets:
       - jwt_public_key
     ports:
@@ -283,6 +288,27 @@ services:
       timeout: 3s
       start_period: 40s
       retries: 3
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  # Lets circle members into their circle's voice/video call. LiveKit carries the call itself.
+  call-service:
+    build: ./call-service
+    environment:
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+    secrets:
+      - jwt_public_key
+    # Host 8089 avoids colliding with media-service (8088:8085); internal port stays 8088 for APISIX.
+    ports:
+      - "8089:8088"
+    depends_on:
+      group-service:
+        condition: service_started
     networks:
       - circleup-network
     restart: unless-stopped

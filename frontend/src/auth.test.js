@@ -98,11 +98,12 @@ describe('frontend authentication & token handling', () => {
     assert.equal(readSession(), null);
   });
 
-  it('clears session when access token is expired or non-JWT', () => {
-    saveToken({
-      accessToken: makeJwt({ sub: 'a@b.com', userId: '1', exp: pastExp() }),
-      refreshToken: 'r1',
-    });
+  it('keeps session when access token is expired with a refresh token, and clears it otherwise', () => {
+    const expiredAccess = makeJwt({ sub: 'a@b.com', userId: '1', exp: pastExp() });
+    saveToken({ accessToken: expiredAccess, refreshToken: 'r1' });
+    assert.equal(readSession()?.email, 'a@b.com');
+
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
     assert.equal(readSession(), null);
     assert.equal(getAccessToken(), null);
     assert.equal(getRefreshToken(), null);

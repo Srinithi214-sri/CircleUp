@@ -95,7 +95,7 @@ export default function SettleUpPage() {
         <h2 id="settle-heading" className="exp-label">Settle up</h2>
         <Link className="exp-more" to={`${base}/payments`}>Payment history</Link>
       </div>
-      <p className="exp-muted">The fewest payments that settle everyone's debts in this group.</p>
+      <p className="exp-muted">The fewest payments that settle everyone's debts in this group. You can mark the ones you pay or receive.</p>
 
       {notice && (
         <p className="banner banner--info" role="status">
@@ -144,7 +144,8 @@ export default function SettleUpPage() {
                   <span className="exp-amount">{formatMoney(debt.amount)}</span>
                 </div>
 
-                {confirmKey === key ? (
+                {/* Only the two people in a payment may mark it as paid (expense-service answers 403 to others) */}
+                {!mine ? null : confirmKey === key ? (
                   <div className="exp-confirm exp-confirm--inline" role="group" aria-label="Confirm payment">
                     <p>
                       Mark {formatMoney(debt.amount)} from {payer} to {payee} as paid?

@@ -99,8 +99,11 @@ public class User {
     }
 
     private void normalizeEmail() {
-        if (email != null) {
-            email = email.trim().toLowerCase(java.util.Locale.ROOT);
-        }
+        email = normalizeEmail(email);
+    }
+
+    // The one form emails are saved and searched in: "Asha@Example.com" becomes "asha@example.com"
+    public static String normalizeEmail(String email) {
+        return email == null ? null : email.trim().toLowerCase(java.util.Locale.ROOT);
     }
 }
