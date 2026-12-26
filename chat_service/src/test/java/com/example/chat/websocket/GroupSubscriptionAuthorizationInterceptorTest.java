@@ -66,6 +66,23 @@ class GroupSubscriptionAuthorizationInterceptorTest {
                 org.mockito.ArgumentMatchers.any());
     }
 
+    @Test
+    void typingTopicAndTypingSendDestinationsAreRejected() {
+        UUID groupId = UUID.randomUUID();
+        AuthenticatedUser member = new AuthenticatedUser(UUID.randomUUID(), "token");
+        GroupSubscriptionAuthorizationInterceptor interceptor =
+                new GroupSubscriptionAuthorizationInterceptor(groupAccessService);
+
+        assertThatThrownBy(() -> interceptor.preSend(
+                frame(StompCommand.SUBSCRIBE, "/topic/groups/" + groupId + "/typing", member), channel))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> interceptor.preSend(
+                frame(StompCommand.SEND, "/app/groups/" + groupId + "/chat.typing", member), channel))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(groupAccessService, never()).requireMember(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
+
     private static Message<byte[]> frame(StompCommand command, String destination, AuthenticatedUser user) {
         StompHeaderAccessor accessor = StompHeaderAccessor.create(command);
         accessor.setDestination(destination);

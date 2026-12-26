@@ -25,6 +25,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.example.circleup.dto.NotificationResponse;
+import com.example.circleup.grpc.ChatMessageNotificationRequest;
 import com.example.circleup.grpc.ExpenseCreatedRequest;
 import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
@@ -268,6 +269,50 @@ class NotificationTest extends IntegrationTest {
 		expectPaymentStatus(Status.Code.PERMISSION_DENIED, token(outsider), payment(settlementId, ravi, meera));
 		expectCount(ravi, 0);
 		expectCount(meera, 0);
+	}
+
+	@Test
+	void chatMessageSentNotifiesOnlyListedMembersAndSkipsSenderAndOutsiders() throws Exception {
+		ChatMessageNotificationRequest request = ChatMessageNotificationRequest.newBuilder()
+				.setGroupId(groupId)
+				.setSenderName("Asha")
+				.setPreview("   See   you at 7pm!   ")
+				.addAllRecipientIds(List.of(ravi.toString(), asha.toString(), outsider.toString()))
+				.build();
+
+		int count = stub(token(asha)).chatMessageSent(request).getNotifiedCount();
+
+		assertThat(count).isEqualTo(1);
+		mockMvc.perform(as(ravi, get("/notifications")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].type").value("CHAT"))
+				.andExpect(jsonPath("$[0].groupId").value(groupId))
+				.andExpect(jsonPath("$[0].senderId").value(asha.toString()))
+				.andExpect(jsonPath("$[0].message").value("Asha: See you at 7pm!"))
+				.andExpect(jsonPath("$[0].read").value(false));
+		expectCount(meera, 0);
+		expectCount(asha, 0);
+		expectCount(outsider, 0);
+	}
+
+	@Test
+	void chatMessageSentHandlesEmptyRecipientsAndRejectsInvalidRequests() throws Exception {
+		int empty = stub(token(asha)).chatMessageSent(ChatMessageNotificationRequest.newBuilder()
+				.setGroupId(groupId).setSenderName("Asha").setPreview("hi").build()).getNotifiedCount();
+		assertThat(empty).isZero();
+
+		assertThatThrownBy(() -> stub(token(asha)).chatMessageSent(ChatMessageNotificationRequest.newBuilder()
+				.setGroupId(groupId).setSenderName("Asha").setPreview("   ")
+				.addRecipientIds(ravi.toString()).build()))
+				.isInstanceOfSatisfying(StatusRuntimeException.class,
+						e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
+
+		assertThatThrownBy(() -> stub(token(outsider)).chatMessageSent(ChatMessageNotificationRequest.newBuilder()
+				.setGroupId(groupId).setSenderName("Outsider").setPreview("hi")
+				.addRecipientIds(ravi.toString()).build()))
+				.isInstanceOfSatisfying(StatusRuntimeException.class,
+						e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
 	}
 
 	private PaymentCompletedRequest.Builder payment(String settlementId, UUID paidBy, UUID paidTo) {

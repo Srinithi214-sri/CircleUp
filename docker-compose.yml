@@ -89,6 +89,11 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      # Email invites go out from this Gmail account; left empty, only phone invites and codes work
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD:-}
+      # Where invite links point: the frontend's address
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
     secrets:
       - jwt_public_key
     ports:
@@ -229,8 +234,10 @@ services:
       GROUP_SERVICE_GRPC_DEADLINE: 2s
       EVENT_SERVICE_GRPC_HOST: event-service
       EVENT_SERVICE_GRPC_PORT: 9093
+      NOTIFICATION_SERVICE_GRPC_HOST: notification-service
+      NOTIFICATION_SERVICE_GRPC_PORT: 9091
       INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
-      WEBSOCKET_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085
+      WEBSOCKET_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085,http://localhost:9080
     secrets:
       - jwt_public_key
     depends_on:
@@ -266,7 +273,7 @@ services:
     secrets:
       - jwt_public_key
     ports:
-      - "8085:8085"
+      - "8088:8085"
     depends_on:
       postgres:
         condition: service_healthy
@@ -302,6 +309,21 @@ services:
       valkey:
         condition: service_healthy
       # "started", not "healthy": group-service has no healthcheck
+  # Lets circle members into their circle's voice/video call. LiveKit carries the call itself.
+  call-service:
+    build: ./call-service
+    environment:
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+    secrets:
+      - jwt_public_key
+    # Host 8089 avoids colliding with media-service (8088:8085); internal port stays 8088 for APISIX.
+    ports:
+      - "8089:8088"
+    depends_on:
       group-service:
         condition: service_started
     networks:

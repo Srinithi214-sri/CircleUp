@@ -16,6 +16,7 @@ import com.example.chat.message.ChatMessageService;
 import com.example.chat.message.MessageRequest;
 import com.example.chat.message.MessageResponse;
 import com.example.chat.message.MessageType;
+import com.example.chat.notification.ChatNotificationService;
 import com.example.chat.poll.EventPollService;
 import com.example.chat.poll.PollVoteRequest;
 import com.example.chat.security.AuthenticatedUser;
@@ -24,10 +25,11 @@ import com.example.chat.security.AuthenticatedUser;
 class ChatMessageControllerTest {
     @Mock private ChatMessageService messageService;
     @Mock private EventPollService pollService;
+    @Mock private ChatNotificationService chatNotificationService;
     @Mock private SimpMessagingTemplate messagingTemplate;
 
     @Test
-    void broadcastsPersistedMessageOnlyToItsGroupDestination() {
+    void broadcastsPersistedMessageAndDispatchesNotifications() {
         UUID groupId = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         AuthenticatedUser user = new AuthenticatedUser(senderId, "Alice", "token");
@@ -35,10 +37,11 @@ class ChatMessageControllerTest {
                 MessageType.TEXT, "hello", Instant.parse("2026-12-23T10:00:00Z"), null);
         when(messageService.send(groupId, "hello", user)).thenReturn(persisted);
 
-        new ChatMessageController(messageService, pollService, messagingTemplate)
+        new ChatMessageController(messageService, pollService, chatNotificationService, messagingTemplate)
                 .send(groupId, new MessageRequest("hello"), user);
 
         verify(messagingTemplate).convertAndSend("/topic/groups/" + groupId, persisted);
+        verify(chatNotificationService).notifyOfflineMembersAsync(groupId, user, persisted);
     }
 
     @Test
@@ -47,7 +50,7 @@ class ChatMessageControllerTest {
         UUID eventId = UUID.randomUUID();
         AuthenticatedUser voter = new AuthenticatedUser(UUID.randomUUID(), "Bob", "token");
 
-        new ChatMessageController(messageService, pollService, messagingTemplate)
+        new ChatMessageController(messageService, pollService, chatNotificationService, messagingTemplate)
                 .vote(groupId, eventId, new PollVoteRequest("YES"), voter);
 
         verify(pollService).vote(groupId, eventId, "YES", voter);

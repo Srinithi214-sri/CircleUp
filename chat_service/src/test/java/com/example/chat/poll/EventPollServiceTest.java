@@ -170,6 +170,26 @@ class EventPollServiceTest {
         verify(messagingTemplate).convertAndSend(eq("/topic/groups/" + GROUP_ID), any(PollBroadcastEvent.class));
     }
 
+    @Test
+    void externalVoteNotificationBroadcastsForFallbackEventActivityMessage() {
+        when(pollRepository.findById(EVENT_ID)).thenReturn(Optional.empty());
+        ChatMessage fallback = new ChatMessage(
+                GROUP_ID, USER_ID, "Alice",
+                com.example.chat.message.MessageType.EVENT_ACTIVITY, "Cricket",
+                EVENT_ID, EVENT_ID, null, NOW);
+        when(messageRepository.findByEventId(EVENT_ID)).thenReturn(Optional.of(fallback));
+
+        boolean broadcasted = service.notifyPollUpdated(new EventPollService.NotifyPollUpdatedCommand(
+                EVENT_ID, GROUP_ID, "SCHEDULED", new PollCountsResponse(2, 1, 1, 4),
+                "Cricket", "College Ground", "2026-12-28T10:00:00Z", "2026-12-28T12:00:00Z"));
+
+        assertThat(broadcasted).isTrue();
+        ArgumentCaptor<PollBroadcastEvent> captor = ArgumentCaptor.forClass(PollBroadcastEvent.class);
+        verify(messagingTemplate).convertAndSend(eq("/topic/groups/" + GROUP_ID), captor.capture());
+        assertThat(captor.getValue().counts().yes()).isEqualTo(2L);
+        assertThat(captor.getValue().counts().total()).isEqualTo(4L);
+    }
+
     private static EventPollService.CreatePollCommand command() {
         return new EventPollService.CreatePollCommand(
                 EVENT_ID, GROUP_ID, USER_ID, "Alice", "Dinner", "Team dinner",

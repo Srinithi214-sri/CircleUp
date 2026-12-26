@@ -9,6 +9,22 @@ export function initials(name = '') {
 
 export const firstName = (name = '') => name.trim().split(/\s+/)[0] || name;
 
+/**
+ * Turns user ids into names for a circle's members.
+ * In sentences: "You" for yourself, first names for others. With { full: true }: the full name, for initials.
+ */
+export function namesIn(members, myId) {
+  const names = new Map(members.map((m) => [lower(m.userId), m.name || 'A member']));
+  return (userId, { full = false } = {}) => {
+    const id = lower(userId);
+    const name = names.get(id);
+    // Someone who left: group-service no longer knows their name. The empty name gives a "?" avatar.
+    if (!name) return full ? '' : 'A former member';
+    if (id === myId && !full) return 'You';
+    return full ? name : firstName(name);
+  };
+}
+
 /** ₹18,000 for whole rupees, ₹1,200.50 otherwise. Indian digit grouping. */
 export function formatMoney(value) {
   const amount = Math.abs(Number(value));

@@ -198,6 +198,35 @@ public class EventPollService {
     public boolean notifyPollUpdated(NotifyPollUpdatedCommand command) {
         Optional<EventPoll> existingOpt = pollRepository.findById(command.eventId());
         if (existingOpt.isEmpty()) {
+            // Also support fallback EVENT_ACTIVITY messages stored in chat_messages with eventId.
+            Optional<ChatMessage> fallbackMessage = messageRepository.findByEventId(command.eventId());
+            if (fallbackMessage.isPresent()
+                    && (command.groupId() == null || fallbackMessage.get().getGroupId().equals(command.groupId()))) {
+                ChatMessage msg = fallbackMessage.get();
+                PollCountsResponse counts = command.counts() != null ? command.counts() : PollCountsResponse.empty();
+                PollBroadcastEvent broadcast = new PollBroadcastEvent(
+                        "POLL_UPDATED",
+                        command.eventId(),
+                        msg.getGroupId(),
+                        msg.getId(),
+                        prefer(command.title(), msg.getContent()),
+                        command.location(),
+                        command.startDateTime(),
+                        command.endDateTime(),
+                        command.eventStatus(),
+                        counts,
+                        clock.instant());
+                afterCommit(() -> {
+                    if (cache != null) {
+                        cache.putPollCounts(command.eventId(), counts);
+                        cache.evictRecentMessages(msg.getGroupId());
+                    }
+                    if (messagingTemplate != null) {
+                        messagingTemplate.convertAndSend("/topic/groups/" + msg.getGroupId(), broadcast);
+                    }
+                });
+                return true;
+            }
             log.info("Ignoring poll update for unknown eventId {} (poll not created yet)", command.eventId());
             return false;
         }

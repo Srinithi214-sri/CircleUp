@@ -18,7 +18,7 @@ spring:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
       connect-timeout: ${SPRING_DATA_REDIS_CONNECT_TIMEOUT:1s}
-      timeout: ${SPRING_DATA_REDIS_TIMEOUT:1s}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
   security:
     oauth2:
       resourceserver:
@@ -33,6 +33,8 @@ spring:
           target: static://${GROUP_SERVICE_GRPC_HOST:localhost}:${GROUP_SERVICE_GRPC_PORT:9090}
         events:
           target: static://${EVENT_SERVICE_GRPC_HOST:localhost}:${EVENT_SERVICE_GRPC_PORT:9093}
+        notifications:
+          target: static://${NOTIFICATION_SERVICE_GRPC_HOST:localhost}:${NOTIFICATION_SERVICE_GRPC_PORT:9091}
 
 server:
   port: ${SERVER_PORT:8084}

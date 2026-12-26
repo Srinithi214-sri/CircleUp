@@ -6,21 +6,18 @@ import LocationPins from '../../locations/LocationPins.jsx';
 import LocationSharing from '../../locations/LocationSharing.jsx';
 import { useGroupLocations } from '../../locations/useGroupLocations.js';
 import { useGroupPins } from '../../locations/useGroupPins.js';
+import GroupChatPanel from '../../chat/components/GroupChatPanel.jsx';
 import { getCircle, getInviteCode } from '../api.js';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
-import { ChevronLeftIcon, PeopleIcon } from '../components/Icons.jsx';
+import { ChevronLeftIcon, PeopleIcon, VideoIcon } from '../components/Icons.jsx';
 import { InviteDialog, InvitePill } from '../components/InviteCode.jsx';
 import MembersPanel from '../components/MembersPanel.jsx';
-import Thread from '../components/Thread.jsx';
 import { CIRCLE_GONE, describeError } from '../errors.js';
 import { lower, memberCount, yourRoleText } from '../format.js';
 import { useLoad } from '../hooks.js';
 
-// How many recent expenses the thread shows; the rest are one click away on the expenses screen
-const RECENT_EXPENSES = 30;
-
-// /groups/:groupId. A new copy for every circle (see the key below), so nothing from the previous
-// circle (an open panel, a half-typed form) carries over when you switch.
+// /groups/:groupId — Primary unified Group Chat experience with Calls, Invites, and Members/Roles.
+// A fresh instance mounts per circle (key={groupId}) while reusing GroupsLayout's single shared STOMP socket.
 export default function CircleRoute() {
   const { groupId } = useParams();
   return <CirclePage key={groupId} groupId={groupId} />;
@@ -28,10 +25,24 @@ export default function CircleRoute() {
 
 function CirclePage({ groupId }) {
   const navigate = useNavigate();
-  const { session, myId, reloadCircles, inviteOpen, closeInvite, subscribeGroup, liveStatus } = useOutletContext();
+
+  const base = `/groups/${groupId}`;
+
+  const {
+    session,
+    myId,
+    reloadCircles,
+    inviteOpen,
+    closeInvite,
+    subscribeGroup,
+    liveStatus,
+    chatSocket,
+    chatStatus,
+    notifications,
+  } = useOutletContext();
+
   const [membersOpen, setMembersOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const base = `/groups/${groupId}`;
 
   const loadCircle = useCallback(() => getCircle(session.token, groupId), [session.token, groupId]);
   const circle = useLoad(loadCircle);
@@ -40,7 +51,6 @@ function CirclePage({ groupId }) {
   const myRole = me?.role ?? 'MEMBER';
   const canSeeCode = myRole === 'OWNER' || myRole === 'ADMIN';
 
-  // Only the owner and admins may see the code; for anyone else this asks for nothing
   const loadCode = useCallback(
     () => (canSeeCode ? getInviteCode(session.token, groupId) : Promise.resolve(null)),
     [canSeeCode, session.token, groupId],
@@ -76,7 +86,7 @@ function CirclePage({ groupId }) {
   const changed = useCallback(() => {
     circle.reload();
     code.reload();
-    reloadCircles(); // member counts and your role show in the sidebar too
+    reloadCircles();
   }, [circle, code, reloadCircles]);
 
   const left = useCallback(() => {
@@ -117,7 +127,7 @@ function CirclePage({ groupId }) {
   const owner = data.members.find((m) => m.role === 'OWNER');
 
   return (
-    <main className="circle">
+    <main className="circle circle--chat">
       <header className="circle__header">
         {backLink}
         <div className="circle__heading">
@@ -128,6 +138,10 @@ function CirclePage({ groupId }) {
         </div>
         <div className="circle__header-actions">
           {canSeeCode && code.data?.inviteCode && <InvitePill code={code.data.inviteCode} />}
+          <Link className="pill-button pill-button--outline" to={`${base}/call`}>
+            <VideoIcon />
+            Call
+          </Link>
           <button type="button" className="pill-button pill-button--outline" onClick={() => setMembersOpen(true)}>
             <PeopleIcon />
             Members
@@ -168,6 +182,14 @@ function CirclePage({ groupId }) {
         <Link className="composer__button" to={`${base}/expenses/settle`}>Settle up</Link>
         <span id="composer-soon" className="sr-only">Events are coming soon.</span>
       </footer>
+      <GroupChatPanel
+        groupId={groupId}
+        members={data.members}
+        session={session}
+        chatSocket={chatSocket}
+        connectionStatus={chatStatus}
+        notifications={notifications}
+      />
 
       <MembersPanel
         open={membersOpen}
@@ -198,6 +220,7 @@ function CirclePage({ groupId }) {
         code={code.data?.inviteCode}
         canSee={canSeeCode}
         ownerName={owner?.name}
+        inviterName={session.name}
         onRenewed={code.reload}
       />
     </main>

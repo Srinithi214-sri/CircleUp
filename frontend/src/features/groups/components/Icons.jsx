@@ -19,6 +19,13 @@ export const BellIcon = (p) => (
   </svg>
 );
 
+export const VideoIcon = (p) => (
+  <svg {...base} {...p}>
+    <rect x="2" y="6" width="13" height="12" rx="2" />
+    <path d="m15 11 6-4v10l-6-4" />
+  </svg>
+);
+
 export const PlusIcon = (p) => (
   <svg {...base} strokeWidth={2.2} {...p}><path d="M12 5v14M5 12h14" /></svg>
 );
@@ -67,4 +74,16 @@ export const MoreIcon = (p) => (
 
 export const ChevronLeftIcon = (p) => (
   <svg {...base} {...p}><path d="m15 18-6-6 6-6" /></svg>
+);
+
+export const ChatIcon = (p) => (
+  <svg {...base} width={20} height={20} {...p}>
+    <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7a8.6 8.6 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z" />
+  </svg>
+);
+
+export const SettleIcon = (p) => (
+  <svg {...base} width={20} height={20} {...p}>
+    <path d="M7 7h11l-3-3M17 17H6l3 3" />
+  </svg>
 );

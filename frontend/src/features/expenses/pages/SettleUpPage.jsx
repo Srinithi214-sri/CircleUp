@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Link, useOutletContext } from 'react-router';
+import { postGroupActivity } from '../../chat/api.js';
 import { getDebts, markPaymentAsPaid, recordPayment } from '../api.js';
 import { forgetPaymentKey, paymentKeyFor } from '../paymentKeys.js';
 import { describeError, GROUP_GONE } from '../errors.js';
@@ -16,7 +17,14 @@ const keyOf = (debt) => `${debt.debtorId}-${debt.creditorId}`;
 // only completed payments change the balances. The POST carries an Idempotency-Key (paymentKeys.js),
 // so trying again after a failure never records the same payment twice.
 export default function SettleUpPage() {
-  const { session, groupId, base, nameFor, myId } = useOutletContext();
+  const { session, groupId, group, base, nameFor, myId } = useOutletContext();
+  const realNameFor = (userId) => {
+    const id = String(userId ?? '').toLowerCase();
+    const member = group?.members?.find((m) => String(m.userId ?? '').toLowerCase() === id);
+    if (member?.name) return member.name;
+    if (id === myId && session?.name) return session.name;
+    return nameFor(userId);
+  };
   const onAuthError = useAuthRedirect();
 
   const load = useCallback(() => getDebts(session.token, groupId), [session.token, groupId]);
@@ -41,7 +49,26 @@ export default function SettleUpPage() {
       );
       await markPaymentAsPaid(session.token, recorded.settlementId);
       forgetPaymentKey(groupId, debt);
-      setNotice(`Marked as paid: ${nameFor(debt.debtorId)} paid ${nameFor(debt.creditorId)} ${formatMoney(debt.amount)}.`);
+      const payerName = realNameFor(debt.debtorId);
+      const payeeName = realNameFor(debt.creditorId);
+      // Publish settlement activity message to group chat after settlement is marked completed.
+      try {
+        await postGroupActivity(groupId, {
+          type: 'SETTLEMENT_ACTIVITY',
+          referenceId: recorded.settlementId,
+          content: `${payerName} settled up with ${payeeName}.`,
+          metadata: {
+            amount: Number(debt.amount),
+            paidById: debt.debtorId,
+            paidByName: payerName,
+            paidToId: debt.creditorId,
+            paidToName: payeeName,
+          },
+        });
+      } catch {
+        // Non-fatal: settlement is already completed and notifications were sent by expense-service.
+      }
+      setNotice(`Marked as paid: ${payerName} paid ${payeeName} ${formatMoney(debt.amount)}.`);
       setConfirmKey(null);
       reload();
     } catch (err) {
@@ -68,7 +95,7 @@ export default function SettleUpPage() {
         <h2 id="settle-heading" className="exp-label">Settle up</h2>
         <Link className="exp-more" to={`${base}/payments`}>Payment history</Link>
       </div>
-      <p className="exp-muted">The fewest payments that settle everyone's debts in this group.</p>
+      <p className="exp-muted">The fewest payments that settle everyone's debts in this group. You can mark the ones you pay or receive.</p>
 
       {notice && (
         <p className="banner banner--info" role="status">
@@ -117,7 +144,8 @@ export default function SettleUpPage() {
                   <span className="exp-amount">{formatMoney(debt.amount)}</span>
                 </div>
 
-                {confirmKey === key ? (
+                {/* Only the two people in a payment may mark it as paid (expense-service answers 403 to others) */}
+                {!mine ? null : confirmKey === key ? (
                   <div className="exp-confirm exp-confirm--inline" role="group" aria-label="Confirm payment">
                     <p>
                       Mark {formatMoney(debt.amount)} from {payer} to {payee} as paid?

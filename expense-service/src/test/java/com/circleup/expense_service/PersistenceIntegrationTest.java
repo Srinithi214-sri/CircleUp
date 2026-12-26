@@ -703,7 +703,7 @@ class PersistenceIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM settlements WHERE settlement_id = ?",
                 String.class, pending.getSettlementId())).isEqualTo("PENDING");
 
-        // any member may complete it, not only the payer or the owner
+        // the receiver may complete it, not only the payer
         assertThat(settlementAccessService.updateSettlementStatus(
                 pending.getSettlementId(), SettlementStatus.COMPLETED, caller(OWNER)).getStatus())
                 .isEqualTo(SettlementStatus.COMPLETED);

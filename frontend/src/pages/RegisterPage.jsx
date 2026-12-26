@@ -1,13 +1,19 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { login, register } from '../api.js';
-import { saveToken, takeDestination } from '../auth.js';
+import { saveTokens, takeDestination } from '../auth.js';
 import Field from '../components/Field.jsx';
 import PasswordField from '../components/PasswordField.jsx';
 
 // The same limits as authentication-service (UserDTO): 8 to 72 characters
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 72;
+
+// Phone numbers are saved in one form, "+" then country code and number with nothing in between
+// (+919876543210), the same form circle invites use. Then "+91 98765 43210" and "+91-9876543210"
+// count as the same number, and authentication-service's "one account per number" rule holds.
+const PHONE = /^\+[1-9]\d{7,14}$/;
+const cleanPhone = (value) => value.replace(/[\s\-().]/g, '');
 
 // Yesterday in local time as YYYY-MM-DD: the backend requires a date of birth in the past.
 function yesterday() {
@@ -28,6 +34,14 @@ function validate(v) {
   if (!v.email.trim()) errors.email = 'Enter your email address.';
   else if (!/^\S+@\S+\.\S+$/.test(v.email.trim())) errors.email = 'Enter an email address like name@example.com.';
   else if (v.email.trim().length > 254) errors.email = 'Email must be 254 characters or fewer.';
+
+  // Optional: only checked when something was typed
+  const phone = cleanPhone(v.phoneNumber);
+  if (phone && !PHONE.test(phone)) {
+    errors.phoneNumber = phone.startsWith('+')
+      ? 'That doesn’t look like a full phone number. Check the digits.'
+      : 'Start with + and the country code, like +91 98765 43210.';
+  }
 
   if (!v.password) errors.password = 'Choose a password.';
   else if (v.password.length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters.`;
@@ -54,6 +68,7 @@ export default function RegisterPage() {
     firstName: '',
     lastName: '',
     email: '',
+    phoneNumber: '',
     password: '',
     dateOfBirth: '',
     region: '',
@@ -86,13 +101,22 @@ export default function RegisterPage() {
       await register({
         fullName: `${values.firstName.trim()} ${values.lastName.trim()}`.trim(),
         email,
+        // Left out when empty: the account then has no number
+        phoneNumber: cleanPhone(values.phoneNumber) || undefined,
         password: values.password,
         dateOfBirth: values.dateOfBirth,
         region: values.region.trim(),
       });
     } catch (error) {
       if (error.status === 409) {
-        setFieldErrors({ email: error.message });
+        // authentication-service says which one is taken: "... email already exists" or "Phone number is already registered"
+        if (/^phone/i.test(error.message)) {
+          setFieldErrors({ phoneNumber: 'An account already uses this phone number. Log in instead, or leave it empty.' });
+        } else if (/email already exists/i.test(error.message)) {
+          setFieldErrors({ email: 'An account already uses this email. Log in instead.' });
+        } else {
+          setFormError('An account already uses this email or phone number.');
+        }
       } else {
         setFormError(error.message);
         setFieldErrors(toFormErrors(error.fieldErrors));
@@ -103,7 +127,7 @@ export default function RegisterPage() {
 
     // Registering doesn't return a token, so log in with the same details and go straight in.
     try {
-      saveToken(await login(email, values.password));
+      saveTokens(await login(email, values.password));
       navigate(takeDestination(), { replace: true });
     } catch {
       navigate('/login', {
@@ -150,6 +174,20 @@ export default function RegisterPage() {
           value={values.email}
           onChange={update('email')}
           error={fieldErrors.email}
+        />
+        <Field
+          id="phoneNumber"
+          label="Phone number"
+          optional
+          type="tel"
+          autoComplete="tel"
+          inputMode="tel"
+          placeholder="+91 98765 43210"
+          maxLength={20}
+          hint="With the country code."
+          value={values.phoneNumber}
+          onChange={update('phoneNumber')}
+          error={fieldErrors.phoneNumber}
         />
         <PasswordField
           id="password"

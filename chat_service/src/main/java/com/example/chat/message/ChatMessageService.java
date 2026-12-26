@@ -21,6 +21,8 @@ import com.example.chat.exception.ChatException;
 import com.example.chat.membership.GroupAccessService;
 import com.example.chat.poll.EventPollService;
 import com.example.chat.security.AuthenticatedUser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class ChatMessageService {
@@ -60,6 +62,12 @@ public class ChatMessageService {
         this.maximumPageSize = maximumPageSize;
     }
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** Result of publishing a structured activity message (idempotent on groupId + type + referenceId). */
+    public record ActivityResult(MessageResponse message, boolean created) {
+    }
+
     /** Persists the message in PostgreSQL before returning it for broadcast. */
     public MessageResponse send(UUID groupId, String content, AuthenticatedUser sender) {
         String validContent = validateContent(content);
@@ -75,6 +83,62 @@ public class ChatMessageService {
             cache.appendRecentMessage(groupId, response);
         }
         return response;
+    }
+
+    /**
+     * Persists a structured activity message (expense, settlement, or event) idempotently so retries
+     * never create duplicate cards in the group chat. Does not trigger duplicate CHAT notifications;
+     * the owning service handles business notifications.
+     */
+    public ActivityResult recordActivity(UUID groupId, ActivityMessageRequest request, AuthenticatedUser sender) {
+        if (request == null || request.type() == null || !request.type().isActivity()) {
+            throw new ChatException(HttpStatus.BAD_REQUEST, "INVALID_ACTIVITY_TYPE",
+                    "Activity type must be EXPENSE_ACTIVITY, SETTLEMENT_ACTIVITY, or EVENT_ACTIVITY");
+        }
+        if (request.referenceId() == null) {
+            throw new ChatException(HttpStatus.BAD_REQUEST, "MISSING_REFERENCE_ID",
+                    "referenceId is required for activity messages");
+        }
+        String content = validateContent(request.content());
+        groupAccessService.requireMember(groupId, sender);
+
+        Optional<ChatMessage> existing = repository.findByGroupIdAndMessageTypeAndReferenceId(
+                groupId, request.type(), request.referenceId());
+        if (existing.isPresent()) {
+            return new ActivityResult(MessageResponse.from(existing.get()), false);
+        }
+        if (request.type() == MessageType.EVENT_ACTIVITY) {
+            Optional<ChatMessage> existingPoll = repository.findByEventId(request.referenceId());
+            if (existingPoll.isPresent() && groupId.equals(existingPoll.get().getGroupId())) {
+                return new ActivityResult(MessageResponse.from(existingPoll.get()), false);
+            }
+        }
+
+        String senderUsername = groupAccessService.resolveUsername(
+                groupId, sender.userId(), sender.resolvedDisplayName(), sender.accessToken());
+        String metadataJson = serializeMetadata(request.metadata());
+        UUID eventId = request.type() == MessageType.EVENT_ACTIVITY ? request.referenceId() : null;
+        ChatMessage saved = repository.save(new ChatMessage(
+                groupId, sender.userId(), senderUsername,
+                request.type(), content, eventId, request.referenceId(), metadataJson, clock.instant()));
+        MessageResponse response = MessageResponse.from(saved);
+
+        if (cache != null) {
+            cache.appendRecentMessage(groupId, response);
+        }
+        return new ActivityResult(response, true);
+    }
+
+    private String serializeMetadata(Map<String, Object> metadata) {
+        if (metadata == null || metadata.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(metadata);
+        } catch (JsonProcessingException exception) {
+            throw new ChatException(HttpStatus.BAD_REQUEST, "INVALID_METADATA",
+                    "Activity metadata could not be serialized", exception);
+        }
     }
 
     /**
@@ -140,6 +204,45 @@ public class ChatMessageService {
         Long oldestId = messages.isEmpty() ? null : messages.getFirst().id();
         Long newestId = messages.isEmpty() ? null : messages.getLast().id();
         return new MessagePageResponse(messages, oldestId, newestId, limit, hasMore);
+    }
+
+    /**
+     * Returns the latest message preview for each requested group the caller belongs to.
+     * Groups the caller does not belong to are omitted without leaking whether messages exist.
+     */
+    public List<ChatSummaryResponse> summaries(List<UUID> requestedGroupIds, AuthenticatedUser user) {
+        if (requestedGroupIds == null || requestedGroupIds.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> authorized = new LinkedHashSet<>();
+        for (UUID groupId : requestedGroupIds) {
+            if (groupId != null && groupAccessService.isMember(groupId, user)) {
+                authorized.add(groupId);
+            }
+        }
+        if (authorized.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, MessageResponse> latestByGroup = new java.util.HashMap<>();
+        List<UUID> cacheMisses = new ArrayList<>();
+        for (UUID groupId : authorized) {
+            Optional<List<MessageResponse>> cached = cache == null ? Optional.empty() : cache.getRecentMessages(groupId);
+            if (cached.isPresent() && !cached.get().isEmpty()) {
+                latestByGroup.put(groupId, cached.get().getLast().withoutMyVote());
+            } else {
+                cacheMisses.add(groupId);
+            }
+        }
+        if (!cacheMisses.isEmpty()) {
+            for (ChatMessage message : repository.findLatestByGroupIds(cacheMisses)) {
+                latestByGroup.put(message.getGroupId(), MessageResponse.from(message));
+            }
+        }
+        List<ChatSummaryResponse> result = new ArrayList<>(authorized.size());
+        for (UUID groupId : authorized) {
+            result.add(new ChatSummaryResponse(groupId, latestByGroup.get(groupId)));
+        }
+        return result;
     }
 
     private Optional<MessagePageResponse> tryLatestFromCache(UUID groupId, int limit, AuthenticatedUser user) {

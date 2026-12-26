@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import org.springframework.grpc.server.service.GrpcService;
 
 import com.example.circleup.config.CurrentUser;
+import com.example.circleup.grpc.ChatMessageNotificationRequest;
 import com.example.circleup.grpc.ExpenseCreatedRequest;
 import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
@@ -105,6 +106,36 @@ public class NotificationSenderEndpoint extends NotificationSenderGrpc.Notificat
                 settlementId, memberId -> memberId.equals(paidTo) ? toReceiver
                         : memberId.equals(paidBy) ? toPayer
                         : null);
+
+        observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(count).build());
+        observer.onCompleted();
+    }
+
+    //Only group members listed in recipient_ids (offline or viewing another group) are notified, never the sender
+    @Override
+    public void chatMessageSent(ChatMessageNotificationRequest request,
+                                StreamObserver<SendNotificationReply> observer) {
+        UUID groupId = parseId("group_id", request.getGroupId());
+        Set<UUID> recipientIds = request.getRecipientIdsList().stream()
+                .map(id -> parseId("recipient_ids", id))
+                .collect(Collectors.toSet());
+        if (recipientIds.isEmpty()) {
+            observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(0).build());
+            observer.onCompleted();
+            return;
+        }
+        String senderName = nameOrDefault(request.getSenderName(), "A member");
+        String preview = request.getPreview() == null ? "" : request.getPreview().strip().replaceAll("\\s+", " ");
+        if (preview.isEmpty()) {
+            throw invalid("preview is required");
+        }
+        String prefix = senderName + ": ";
+        int room = Math.max(0, MAX_MESSAGE_LENGTH - prefix.length());
+        String body = preview.length() > room ? preview.substring(0, Math.max(0, room - 1)) + "…" : preview;
+        String message = prefix + body;
+
+        int count = notificationService.notifyMembers(
+                groupId, CurrentUser.id(), NotificationType.CHAT.name(), message, null, recipientIds::contains);
 
         observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(count).build());
         observer.onCompleted();

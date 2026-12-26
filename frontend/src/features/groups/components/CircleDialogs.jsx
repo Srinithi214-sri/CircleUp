@@ -72,7 +72,7 @@ export function CreateCircleDialog({ open, onClose, token, onCreated }) {
       open={open}
       onClose={() => { action.clearError(); onClose(); }}
       title="Create a circle"
-      description="You’ll be its owner. Invite people with its code once it’s made."
+      description="You’ll be its owner. Invite people once it’s made."
     >
       <CircleForm
         submitLabel="Create circle"

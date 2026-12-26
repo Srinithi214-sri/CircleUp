@@ -7,6 +7,7 @@ import java.util.concurrent.Executors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.connection.RedisStreamCommands.XAddOptions;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.StreamRecords;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -25,6 +26,10 @@ import tools.jackson.databind.json.JsonMapper;
 public class RealtimeEventPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(RealtimeEventPublisher.class);
+
+    //Keep about the newest 10,000 messages, so Valkey does not fill up (the same as group-service's EventBus).
+    //Nobody needs the old ones: they are read as they arrive and never replayed.
+    private static final XAddOptions KEEP_NEWEST = XAddOptions.maxlen(10_000).approximateTrimming(true);
 
     private final StringRedisTemplate redis;
     private final JsonMapper jsonMapper;
@@ -46,7 +51,7 @@ public class RealtimeEventPublisher {
         MapRecord<String, String, String> record = toRecord(userId, type, payload);
         background.execute(() -> {
             try {
-                redis.opsForStream().add(record);
+                redis.opsForStream().add(record, KEEP_NEWEST);
             } catch (RuntimeException e) {
                 log.warn("Could not publish {} for user {} to Valkey; they will see it on their next refresh: {}",
                         type, userId, e.getMessage());

@@ -384,8 +384,11 @@ a:hover {
     transform 0.1s;
 }
 
+/* The colour is repeated so a link styled as a button keeps light text:
+   without it, the global a:hover colour wins and the label turns the same blue as the background. */
 .button:hover {
   background: var(--blue-deep);
+  color: var(--paper);
 }
 
 .button:active {
@@ -414,6 +417,7 @@ a:hover {
 
 .button--ghost:hover {
   background: color-mix(in srgb, var(--paper) 12%, transparent);
+  color: var(--paper);
 }
 
 /* ---------- Banners ---------- */

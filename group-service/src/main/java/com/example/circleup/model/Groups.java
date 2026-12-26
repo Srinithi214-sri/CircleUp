@@ -46,6 +46,11 @@ public class Groups {
     @OneToMany(mappedBy = "group", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<GroupMember> members = new HashSet<>();
 
+    //Personal invites to this group. Only here so they are deleted with it; InviteService reads them
+    //through GroupInviteRepository, so they are never loaded with the group.
+    @OneToMany(mappedBy = "group", cascade = CascadeType.REMOVE)
+    private Set<GroupInvite> invites = new HashSet<>();
+
     @Column(nullable = false, updatable = false)
     private LocalDate createdAt;
 

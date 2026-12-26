@@ -44,6 +44,7 @@ import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.exception.GroupNotAccessibleException;
 import com.circleup.expense_service.exception.GroupServiceUnavailableException;
+import com.circleup.expense_service.exception.OperationNotPermittedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
 import com.circleup.expense_service.group.GroupAccess;
 import com.circleup.expense_service.group.GroupClient;
@@ -377,7 +378,7 @@ class SettlementAccessServiceTest {
         }
     }
 
-    // ---------- status: any member of the settlement's group ----------
+    // ---------- status: only the payer or the receiver ----------
 
     @Nested
     class Status {
@@ -416,11 +417,10 @@ class SettlementAccessServiceTest {
             order.verify(notificationClient).paymentCompleted(updated, group(), caller);
         }
 
-        // no payer-only or owner-only rule: a member who is neither payer, receiver nor owner may do it
         @Test
-        void memberWhoIsNeitherPayerReceiverNorOwnerCanMarkCompleted() {
+        void receiverCanMarkCompleted() {
             Caller caller = caller(OTHER_MEMBER);
-            stored(MEMBER, OWNER, SettlementStatus.PENDING);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
             groupServiceAnswers(caller);
             SettlementResponse updated = completed();
             when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
@@ -428,6 +428,21 @@ class SettlementAccessServiceTest {
 
             assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
                     .isSameAs(updated);
+        }
+
+        // Not even the group's owner may, when the payment is between two other members
+        @Test
+        void memberWhoIsNeitherPayerNorReceiverIsRefusedAndNothingChanges() {
+            Caller caller = caller(OWNER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
+            groupServiceAnswers(caller);
+
+            assertThatThrownBy(() ->
+                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the payer or the receiver can mark this payment as paid");
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
         }
 
         @Test

@@ -17,8 +17,8 @@ export function timeAgo(iso, now = Date.now()) {
   return shortDate.format(time);
 }
 
-// Where a notification takes you: the expense itself, the circle's payment history for a payment,
-// or the circle for anything else (events, for now)
+// Where a notification takes you: group chat for chat/event notifications, the expense itself,
+// or the circle's payment history for a payment.
 function linkFor(notification) {
   const circle = `/groups/${notification.groupId}`;
   if (notification.type === 'EXPENSE' && notification.referenceId) {
