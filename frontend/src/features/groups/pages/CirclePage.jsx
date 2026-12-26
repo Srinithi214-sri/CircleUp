@@ -4,7 +4,7 @@ import { getGroupExpenses } from '../../expenses/api.js';
 import { getCircle, getInviteCode } from '../api.js';
 import BalanceCard from '../components/BalanceCard.jsx';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
-import { ChevronLeftIcon, PeopleIcon } from '../components/Icons.jsx';
+import { ChevronLeftIcon, PeopleIcon, VideoIcon } from '../components/Icons.jsx';
 import { InviteDialog, InvitePill } from '../components/InviteCode.jsx';
 import MembersPanel from '../components/MembersPanel.jsx';
 import Thread from '../components/Thread.jsx';
@@ -104,6 +104,10 @@ function CirclePage({ groupId }) {
         </div>
         <div className="circle__header-actions">
           {canSeeCode && code.data?.inviteCode && <InvitePill code={code.data.inviteCode} />}
+          <Link className="pill-button pill-button--outline" to={`${base}/call`}>
+            <VideoIcon />
+            Call
+          </Link>
           <button type="button" className="pill-button pill-button--outline" onClick={() => setMembersOpen(true)}>
             <PeopleIcon />
             Members
