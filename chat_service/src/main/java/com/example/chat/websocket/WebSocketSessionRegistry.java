@@ -21,6 +21,8 @@ public class WebSocketSessionRegistry {
     private static final Logger log = LoggerFactory.getLogger(WebSocketSessionRegistry.class);
     private static final CloseStatus ACCESS_REVOKED =
             new CloseStatus(CloseStatus.POLICY_VIOLATION.getCode(), "Group access revoked");
+    /** The same code notification-service uses: the browser reconnects with a new token. */
+    static final CloseStatus TOKEN_EXPIRED = new CloseStatus(4001, "Your login has expired");
 
     private final ConcurrentHashMap<String, WebSocketSession> sessionsById = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, UUID> userBySessionId = new ConcurrentHashMap<>();
@@ -187,16 +189,25 @@ public class WebSocketSessionRegistry {
         return closed;
     }
 
+    /** Closes a connection whose token has run out; does nothing if it is already gone. */
+    public void closeExpired(String sessionId) {
+        closeSession(sessionId, TOKEN_EXPIRED);
+    }
+
     private boolean closeSession(String sessionId) {
+        return closeSession(sessionId, ACCESS_REVOKED);
+    }
+
+    private boolean closeSession(String sessionId, CloseStatus status) {
         WebSocketSession session = sessionsById.get(sessionId);
         if (session == null || !session.isOpen()) {
             return false;
         }
         try {
-            session.close(ACCESS_REVOKED);
+            session.close(status);
             return true;
         } catch (IOException exception) {
-            log.warn("Could not close revoked WebSocket session {}: {}", sessionId, exception.getMessage());
+            log.warn("Could not close WebSocket session {}: {}", sessionId, exception.getMessage());
             return false;
         }
     }

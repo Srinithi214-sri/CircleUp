@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +19,8 @@ import java.util.Date;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
@@ -181,6 +184,43 @@ class ChatStompIntegrationTest {
         }
     }
 
+    @Test
+    void connectionHasHeartbeatsAndClosesWhenItsTokenExpires() throws Exception {
+        RawConnection connection = new RawConnection(port, tokenFor(UUID.randomUUID(), "Alice", 3));
+
+        assertThat(connection.frames.poll(5, TimeUnit.SECONDS))
+                .startsWith("CONNECTED")
+                .contains("heart-beat:10000,10000");
+        assertThat(connection.closeCode.get(10, TimeUnit.SECONDS)).isEqualTo(4001);
+    }
+
+    /** A bare WebSocket that says CONNECT and nothing else, to see exactly what the server sends. */
+    private static class RawConnection implements WebSocket.Listener {
+        private final BlockingQueue<String> frames = new ArrayBlockingQueue<>(20);
+        private final CompletableFuture<Integer> closeCode = new CompletableFuture<>();
+
+        RawConnection(int port, String token) throws Exception {
+            WebSocket socket = HttpClient.newHttpClient().newWebSocketBuilder()
+                    .buildAsync(URI.create("ws://localhost:" + port + "/chat/ws"), this)
+                    .get(5, TimeUnit.SECONDS);
+            socket.sendText("CONNECT\naccept-version:1.2\nheart-beat:10000,10000\nAuthorization:Bearer "
+                    + token + "\n\n\0", true);
+        }
+
+        @Override
+        public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+            frames.offer(data.toString());
+            socket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
+            closeCode.complete(statusCode);
+            return null;
+        }
+    }
+
     private static void subscribeRaw(StompSession session, String destination, BlockingQueue<String> queue) {
         session.subscribe(destination, new StompFrameHandler() {
             @Override
@@ -196,13 +236,17 @@ class ChatStompIntegrationTest {
     }
 
     private static String tokenFor(UUID userId, String name) throws Exception {
+        return tokenFor(userId, name, 60);
+    }
+
+    private static String tokenFor(UUID userId, String name, long secondsToLive) throws Exception {
         Instant now = Instant.now();
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .subject(name.toLowerCase() + "@example.com")
                 .claim("userId", userId.toString())
                 .claim("name", name)
                 .issueTime(Date.from(now))
-                .expirationTime(Date.from(now.plusSeconds(60)))
+                .expirationTime(Date.from(now.plusSeconds(secondsToLive)))
                 .build();
         SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), claims);
         jwt.sign(new RSASSASigner(TEST_KEYS.getPrivate()));

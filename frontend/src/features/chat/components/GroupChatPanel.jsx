@@ -33,6 +33,9 @@ export default function GroupChatPanel({
   chatSocket,
   connectionStatus,
   notifications,
+  planEventOpen,
+  onPlanEvent,
+  onClosePlanEvent,
 }) {
   const [messages, setMessages] = useState([]);
   const [paging, setPaging] = useState({ oldestId: null, hasMore: false });
@@ -40,7 +43,6 @@ export default function GroupChatPanel({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState('');
   const [votingEventId, setVotingEventId] = useState(null);
-  const [planEventOpen, setPlanEventOpen] = useState(false);
   const [responsesEvent, setResponsesEvent] = useState(null); // { eventId, title }
 
   const messagesRef = useRef(messages);
@@ -325,12 +327,12 @@ export default function GroupChatPanel({
         groupId={groupId}
         disabled={!canSend}
         onSend={handleSend}
-        onPlanEvent={() => setPlanEventOpen(true)}
+        onPlanEvent={onPlanEvent}
       />
 
       <PlanEventDialog
         open={planEventOpen}
-        onClose={() => setPlanEventOpen(false)}
+        onClose={onClosePlanEvent}
         groupId={groupId}
         onCreated={handleEventCreated}
       />

@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import LocationMap from '../../locations/LocationMap.jsx';
 import LocationPins from '../../locations/LocationPins.jsx';
 import LocationSharing from '../../locations/LocationSharing.jsx';
@@ -44,6 +44,26 @@ function CirclePage({ groupId }) {
   const [membersOpen, setMembersOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
+  const [planEventOpen, setPlanEventOpen] = useState(false);
+
+  // The event form lives in the chat, so it can't show while the chat is hidden behind the map
+  const openPlanEvent = () => {
+    setLocationOpen(false);
+    setPlanEventOpen(true);
+  };
+
+  // The sidebar's Chats button links here with showChat. Every click gets a new key, even when this
+  // circle is already open: leave the map, then put the cursor in the message box.
+  const { key: visitKey, state: visitState } = useLocation();
+  const showChat = Boolean(visitState?.showChat);
+  const [seenVisit, setSeenVisit] = useState(visitKey);
+  if (visitKey !== seenVisit) {
+    setSeenVisit(visitKey);
+    if (showChat) setLocationOpen(false);
+  }
+  useEffect(() => {
+    if (showChat) document.getElementById('chat-message-input')?.focus();
+  }, [visitKey, showChat]);
 
   const loadCircle = useCallback(() => getCircle(session.token, groupId), [session.token, groupId]);
   const circle = useLoad(loadCircle);
@@ -179,16 +199,14 @@ function CirclePage({ groupId }) {
       {/* The design's composer: actions, not a text box. Chat will have its own screen. */}
       <footer className="composer">
         <span className="composer__label">Add to this circle</span>
-        <button type="button" className="composer__button composer__button--filled" disabled aria-describedby="composer-soon">
+        <button type="button" className="composer__button composer__button--filled" onClick={openPlanEvent}>
           Plan an event
-          <span className="soon-tag soon-tag--light">Soon</span>
         </button>
         <Link className="composer__button" to={`${base}/expenses/new`}>Add an expense</Link>
         <Link className="composer__button" to={`${base}/expenses/settle`}>Settle up</Link>
         <Link className="composer__button" to={`${base}/media`}>
           Shared Album
         </Link>
-        <span id="composer-soon" className="sr-only">Events are coming soon.</span>
       </footer>
 
       <div className="circle__chat" hidden={locationOpen}>
@@ -199,8 +217,11 @@ function CirclePage({ groupId }) {
           chatSocket={chatSocket}
           connectionStatus={chatStatus}
           notifications={notifications}
+          planEventOpen={planEventOpen}
+          onPlanEvent={openPlanEvent}
+          onClosePlanEvent={() => setPlanEventOpen(false)}
         />
-      </div>rigin/main
+      </div>
 
       <MembersPanel
         open={membersOpen}
