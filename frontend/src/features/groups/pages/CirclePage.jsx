@@ -10,6 +10,7 @@ import Thread from '../components/Thread.jsx';
 import { CIRCLE_GONE, describeError } from '../errors.js';
 import { lower, memberCount, yourRoleText } from '../format.js';
 import { useLoad } from '../hooks.js';
+// import Thread from '../components/Thread.jsx';
 
 // How many recent expenses the thread shows; the rest are one click away on the expenses screen
 const RECENT_EXPENSES = 30;
@@ -121,6 +122,9 @@ function CirclePage({ groupId }) {
         </button>
         <Link className="composer__button" to={`${base}/expenses/new`}>Add an expense</Link>
         <Link className="composer__button" to={`${base}/expenses/settle`}>Settle up</Link>
+        <Link className="composer__button" to={`${base}/media`}>
+          Shared Album
+        </Link>
         <span id="composer-soon" className="sr-only">Events are coming soon.</span>
       </footer>
 
