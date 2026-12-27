@@ -16,9 +16,9 @@ import com.example.circleup.realtime.membership.SubscriptionRevoker;
 //Not to be confused with events/GroupEventListener, which reads the same stream to delete notifications:
 //see ValkeyStreamsConfiguration for why there are two readers.
 //  GROUP_DELETED  (groupId)          forget every "yes" for that group
-//  MEMBER_REMOVED (groupId, userId)  forget that user's "yes", and end their subscription to the group's topic.
-//                                    group-service does not publish this yet; once it does, removed members
-//                                    stop receiving the group's messages straight away.
+//  MEMBER_REMOVED (groupId, userId)  forget that user's "yes", end their subscription to the group's topic,
+//                                    and tell their open pages (GROUP_ACCESS_ENDED). Sent when someone leaves
+//                                    or is removed, so they stop receiving the group's messages straight away.
 @Component
 public class GroupAccessListener implements StreamListener<String, MapRecord<String, String, String>> {
 

@@ -137,6 +137,35 @@ class SubscribeTest extends RealtimeTest {
         assertNothingArrives(groupMessages);
     }
 
+    //The circles screen only listens to its private queue, never to the group's topic, and must still be told
+    @Test
+    void aRemovedMemberIsToldEvenWithoutSubscribingToTheGroup() throws Exception {
+        TestConnection connection = connected(member);
+        BlockingQueue<Map<String, Object>> updates = connection.subscribe("/user/queue/updates");
+        receiveWhileRepeating(() -> publishRealtimeEvent("PING", "user:" + member, "{}"), updates);
+        updates.clear();
+
+        groupEvents.onMessage(record("circleup:group-events", Map.of("type", "MEMBER_REMOVED",
+                "groupId", groupId.toString(), "userId", member.toString())));
+
+        Map<String, Object> notice = updates.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(notice).containsEntry("type", "GROUP_ACCESS_ENDED")
+                .containsEntry("payload", Map.of("groupId", groupId.toString()));
+    }
+
+    @Test
+    void otherMembersAreNotToldWhenSomeoneIsRemoved() throws Exception {
+        TestConnection connection = connected(member);
+        BlockingQueue<Map<String, Object>> updates = connection.subscribe("/user/queue/updates");
+        receiveWhileRepeating(() -> publishRealtimeEvent("PING", "user:" + member, "{}"), updates);
+        updates.clear();
+
+        groupEvents.onMessage(record("circleup:group-events", Map.of("type", "MEMBER_REMOVED",
+                "groupId", groupId.toString(), "userId", stranger.toString())));
+
+        assertNothingArrives(updates);
+    }
+
     @Test
     void refusesOtherDestinations() {
         Map<String, Object> problem = connected(member).refusedSubscription("/topic/everything");

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { clearToken } from '../../auth.js';
+import { clearToken, rememberDestination } from '../../auth.js';
 
 /** Sends the user to log in when the gateway says the token is no longer accepted. Returns true if it did. */
 export function useAuthRedirect() {
@@ -9,6 +9,7 @@ export function useAuthRedirect() {
     (error) => {
       if (error?.status !== 401) return false;
       clearToken();
+      rememberDestination(window.location.pathname + window.location.search);
       navigate('/login', { replace: true });
       return true;
     },

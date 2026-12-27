@@ -24,5 +24,23 @@ export function describeJoinError(error) {
   });
 }
 
+/**
+ * Opening a personal invite link. group-service says why in "reason"; for WRONG_ACCOUNT it also gives
+ * "sentTo", the address the invite was for, partly hidden (pr***@gmail.com).
+ */
+export function describeInviteError(error) {
+  const reason = error?.data?.reason;
+  if (reason === 'WRONG_ACCOUNT') {
+    const to = error.data.sentTo;
+    return `This invite was sent to ${to || 'a different email address'}. Log in with that address to join.`;
+  }
+  if (reason === 'USED') return 'This invite has already been used. Each link works once: ask whoever sent it for a new one.';
+  if (reason === 'EXPIRED') return 'This invite has expired. Links last 7 days: ask whoever sent it for a new one.';
+  return describeError(error, {
+    404: 'This invite link doesn’t work. It may have been cancelled or replaced by a newer one: ask for a new invite.',
+    409: 'That circle is full (50 members). Ask its owner to make room.',
+  });
+}
+
 /** Someone else changed the circle in the meantime, so the action no longer applies. */
 export const NOT_ALLOWED = 'You can’t do that in this circle any more. Your role may have changed; reload to see the latest.';

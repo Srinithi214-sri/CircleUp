@@ -89,6 +89,11 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      # Email invites go out from this Gmail account; left empty, only phone invites and codes work
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD:-}
+      # Where invite links point: the frontend's address
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
     secrets:
       - jwt_public_key
     ports:
@@ -176,9 +181,19 @@ services:
       SPRING_DATA_REDIS_HOST: valkey
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090      # Notification Service integration
+      NOTIFICATION_SERVICE_GRPC_TARGET: static://notification-service:9091
+
+      # Event ↔ Chat gRPC integration
+      EVENT_SERVICE_GRPC_PORT: 9093
+      CHAT_SERVICE_GRPC_HOST: chat-service
+      CHAT_SERVICE_GRPC_PORT: 9092
+      INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
+
     secrets:
       - jwt_public_key
+    # Host 8084 maps to container 8083 to avoid clashing with expense-service (8083).
+    # Internal gRPC port 9093 is intentionally NOT published to the host.
     ports:
       - "8084:8083"
     depends_on:
@@ -190,6 +205,55 @@ services:
         condition: service_started
       group-service:
         condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8083/actuator/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  chat-service:
+    build:
+      context: ./chat_service
+      dockerfile: Dockerfile
+    container_name: circleup-chat-service
+    ports:
+      - "8085:8084"
+    environment:
+      SERVER_PORT: 8084
+      CHAT_DATABASE_URL: jdbc:postgresql://postgres:5432/chats_db
+      SPRING_DATA_REDIS_HOST: valkey
+      DB_USERNAME: circleup
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      GROUP_SERVICE_GRPC_HOST: group-service
+      GROUP_SERVICE_GRPC_PORT: 9090
+      GROUP_SERVICE_GRPC_DEADLINE: 2s
+      EVENT_SERVICE_GRPC_HOST: event-service
+      EVENT_SERVICE_GRPC_PORT: 9093
+      NOTIFICATION_SERVICE_GRPC_HOST: notification-service
+      NOTIFICATION_SERVICE_GRPC_PORT: 9091
+      INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
+      WEBSOCKET_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085,http://localhost:9080
+    secrets:
+      - jwt_public_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+      valkey:
+        condition: service_started
+      group-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8084/actuator/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     networks:
       - circleup-network
     restart: unless-stopped
@@ -209,7 +273,7 @@ services:
     secrets:
       - jwt_public_key
     ports:
-      - "8085:8085"
+      - "8088:8085"
     depends_on:
       postgres:
         condition: service_healthy
@@ -224,6 +288,53 @@ services:
       timeout: 3s
       start_period: 40s
       retries: 3
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  # Live location sharing and one-time pins, kept in Valkey (no database); checks group membership
+  # over gRPC and adds live events to circleup:realtime-events, which notification-service delivers.
+  # Not registered with Eureka: APISIX reaches it at location-service:8087 (route "location-service").
+  location-service:
+    build: ./location-service
+    environment:
+      SPRING_DATA_REDIS_HOST: valkey
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+    secrets:
+      - jwt_public_key
+    ports:
+      - "8087:8087"
+    depends_on:
+      valkey:
+        condition: service_healthy
+      # "started", not "healthy": group-service has no healthcheck
+      group-service:
+        condition: service_started
+    networks:
+      - circleup-network
+    restart: unless-stopped
+
+  # Lets circle members into their circle's voice/video call. LiveKit carries the call itself.
+  call-service:
+    build: ./call-service
+    environment:
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      SPRING_DATA_REDIS_HOST: valkey
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+    secrets:
+      - jwt_public_key
+    # Host 8089 avoids colliding with media-service (8088:8085); internal port stays 8088 for APISIX.
+    ports:
+      - "8089:8088"
+    depends_on:
+      valkey:
+        condition: service_started
+      group-service:
+        condition: service_started
     networks:
       - circleup-network
     restart: unless-stopped

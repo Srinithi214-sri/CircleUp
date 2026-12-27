@@ -5,7 +5,7 @@
 You need Docker Desktop running. The first time only, from the repository root (in Git Bash on Windows):
 
 ```bash
-cp .env.example .env        # then open .env and choose a DB_PASSWORD
+cp .env.example .env        # then open .env and choose a DB_PASSWORD; the rest can stay as it is
 mkdir -p secrets
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out secrets/jwt-private.pem
 openssl pkey -in secrets/jwt-private.pem -pubout -out secrets/jwt-public.pem
@@ -22,9 +22,12 @@ docker compose up --build -d
 | API gateway (use this one) | http://localhost:9080 |
 | Authentication service | http://localhost:8081 |
 | Group service | http://localhost:8082 (Swagger: `/swagger-ui.html`) |
-| Notification service | http://localhost:8086, and live updates at ws://localhost:8086/ws (STOMP; see `notification-service/README.md`) |
+| Notification service | http://localhost:8086, and live updates at ws://localhost:8086/notification/ws (STOMP; see `notification-service/README.md`) |
+| Call service | http://localhost:8088 (voice and video calls; needs the `LIVEKIT_` values in `.env`) |
+| Expense service | http://localhost:8083 (Swagger: `/swagger-ui.html`) |
+| Event service | http://localhost:8084 |
 | Eureka dashboard | http://localhost:8761 |
-| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db` and `notify_db` |
+| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db`, `expenses_db`, `events_db` and `notify_db` |
 | Valkey (event bus) | `localhost:6379` |
 
 `docker compose down` stops everything and keeps the data. `docker compose down -v` also deletes the databases.
@@ -56,7 +59,7 @@ Only members can see a group: to anyone else it gives `404`. Each member has a r
 | Role | Can |
 |---|---|
 | `MEMBER` | See the group, leave it |
-| `ADMIN` | Edit it, see and renew the invite code, remove members (not other admins) |
+| `ADMIN` | Edit it, invite people, see and renew the invite code, remove members (not other admins) |
 | `OWNER` | Delete it, hand it over, change roles. Every group has exactly one owner, who cannot leave |
 
 | Request | What it does |
@@ -69,11 +72,26 @@ Only members can see a group: to anyone else it gives `404`. Each member has a r
 | `GET /groups/{id}/invite` | The invite code to share |
 | `POST /groups/{id}/invite` | A new invite code; the old one stops working |
 | `POST /groups/join` | Join with `{"inviteCode": "..."}` |
+| `POST /groups/{id}/invites` | Invite one person: `{"email": "..."}` or `{"phone": "+91..."}` (see below) |
+| `GET /groups/{id}/invites` | Invites nobody has used yet |
+| `DELETE /groups/{id}/invites/{inviteId}` | Cancel an invite: its link stops working |
+| `POST /groups/invites/{token}/accept` | Join with a personal invite link |
 | `PATCH /groups/{id}/owner` | Hand the group over: `{"newOwnerId": "..."}` |
 | `PATCH /groups/{id}/members/{userId}` | Change a role: `{"role": "ADMIN"}` or `MEMBER` |
 | `DELETE /groups/{id}/members/{userId}` | Leave (your own id) or remove someone |
 
 A group can have at most 50 members (`circleup.groups.max-members` in the group service's `application.properties`). Each service keeps its own rules like this one.
+
+#### Personal invites
+
+Besides the shared code, the owner and admins can invite one person at a time. Each invite is a link to `<FRONTEND_URL>/invite/<token>` that works once and lasts 7 days. Inviting the same address or number again replaces the old link. The database keeps only a SHA-256 hash of the token, so a copy of `groups_db` cannot be used to join.
+
+| Invite by | Who sends the link | Who can use it |
+|---|---|---|
+| Email | group-service emails it from your Gmail account; the inviter never sees the link | Only the account logged in with that email address |
+| Phone | The answer carries the link; the app opens the inviter's WhatsApp or Messages with it | The first person to open it |
+
+Email invites need a Gmail account in `.env`: `MAIL_USERNAME` (the address) and `MAIL_APP_PASSWORD`, a 16-letter [app password](https://myaccount.google.com/apppasswords), not your normal password (it needs 2-Step Verification turned on). Without them, email invites answer `503` and phone invites and codes still work. When a link can't be used, the error's `reason` says why: `NOT_FOUND` (`404`), `USED` or `EXPIRED` (`410`), or `WRONG_ACCOUNT` (`403`, with `sentTo`, the address it was for, partly hidden).
 
 ### Errors
 
@@ -94,7 +112,7 @@ The frontend uses REST through the gateway. The services call each other with gR
 | Server | Address | Methods | Contract |
 |---|---|---|---|
 | Group service | `group-service:9090` | `IsMember`, `GetMembers` | [group.proto](group-service/src/main/proto/group.proto) |
-| Notification service | `notification-service:9091` | `SendNotification` | [notification.proto](notification-service/src/main/proto/notification.proto) |
+| Notification service | `notification-service:9091` | `SendNotification`, `ExpenseCreated`, `PaymentCompleted` | [notification.proto](notification-service/src/main/proto/notification.proto) |
 
 To call one of them, copy its `.proto` file into your service's `src/main/proto`. If a contract changes, update every copy.
 
@@ -107,6 +125,7 @@ gRPC is for asking another service something and waiting for the answer. For "th
 | Stream | Published by | Fields | Read by |
 |---|---|---|---|
 | `circleup:group-events` | Group service | `type` = `GROUP_DELETED`, `groupId` | Notification service: deletes the group's notifications, and stops live updates for that group |
+| `circleup:group-events` | Group service | `type` = `MEMBER_REMOVED`, `groupId`, `userId` (someone left or was removed) | Notification service: stops that user's live updates for the group, and tells their open pages, which take the group off their list |
 | `circleup:realtime-events` | Any service (chat, expense, notification, ...) | `type`, `target` = `group:<id>` or `user:<id>`, `payload` (JSON) | Notification service: pushes it to the browsers over WebSocket. See [notification-service/README.md](notification-service/README.md) |
 
 The fields are a contract between services, like a `.proto` file. To react to group events in your service (for example, to delete a group's events or expenses), copy `events/GroupEventListener` and `events/GroupEventsConfiguration` from the notification service, add `spring-boot-starter-data-redis`, and use your own consumer group name. Valkey remembers what each consumer group has read, so a service that was down catches up when it starts again.

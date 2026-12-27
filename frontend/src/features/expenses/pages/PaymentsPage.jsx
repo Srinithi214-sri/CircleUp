@@ -13,7 +13,7 @@ const PAGE_SIZE = 20;
 const STATUS_LABELS = { PENDING: 'Not paid yet', COMPLETED: 'Paid', CANCELLED: 'Cancelled' };
 
 // Every payment recorded in the group, newest first. One that's recorded but not paid yet
-// can be marked as paid here.
+// can be marked as paid here by the person who pays or receives it.
 export default function PaymentsPage() {
   const { session, groupId, base, nameFor, myId } = useOutletContext();
   const onAuthError = useAuthRedirect();
@@ -46,6 +46,7 @@ export default function PaymentsPage() {
       setActionError(
         describeError(err, {
           400: "This payment can't be marked as paid. Reload the page to see its latest status.",
+          403: 'Only the person paying or receiving this can mark it as paid.',
           404: "This payment doesn't exist any more, or you're no longer in this group.",
           409: 'This payment changed just now. Reload the page and try again.',
         }),
@@ -112,7 +113,7 @@ export default function PaymentsPage() {
                   </div>
                   <div className="exp-payment__side">
                     <span className="exp-amount">{formatMoney(payment.amount)}</span>
-                    {payment.status === 'PENDING' && (
+                    {mine && payment.status === 'PENDING' && (
                       <button
                         type="button"
                         className="button button--small exp-button-outline"

@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CircleUp Group Chat — Test Client</title>
+  <style>
+    :root {
+      --bg: #0f171c;
+      --panel: #17232a;
+      --panel-2: #1f2e36;
+      --border: #2a3c45;
+      --text: #eef3f5;
+      --muted: #93a7b1;
+      --accent: #00a884;
+      --accent-hover: #06be96;
+      --self-bubble: #005c4b;
+      --other-bubble: #202c33;
+      --poll-bg: #1c2c34;
+      --danger: #f15c6d;
+      --warn: #f6b73c;
+      --yes: #00a884;
+      --no: #ef5350;
+      --maybe: #f6b73c;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; font-family: var(--font); background: var(--bg); color: var(--text); }
+
+    .app {
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 16px;
+      gap: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+    .brand h1 { font-size: 18px; margin: 0; display: flex; align-items: center; gap: 8px; }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%; background: var(--muted); display: inline-block;
+    }
+    .brand-dot.online { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .brand-dot.connecting { background: var(--warn); }
+    .brand-dot.offline { background: var(--danger); }
+
+    .card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card h2 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    input, textarea, select {
+      background: #0e161b;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    input:focus, textarea:focus { border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 54px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > * { flex: 1; }
+
+    button {
+      border: 0;
+      border-radius: 7px;
+      padding: 8px 12px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #06211b;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary { background: #263842; color: var(--text); }
+    button.secondary:hover:not(:disabled) { background: #314854; }
+    button.danger { background: #5a222a; color: #ffd7dc; }
+    button.danger:hover:not(:disabled) { background: #732b35; }
+    button.warn { background: #5c4416; color: #ffe8b0; }
+    button.warn:hover:not(:disabled) { background: #75571c; }
+
+    .hint { font-size: 11px; color: var(--muted); line-height: 1.4; margin: 0; }
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .metric {
+      background: #0e161b;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .metric span { display: block; color: var(--muted); }
+    .metric strong { font-size: 13px; color: var(--text); font-family: ui-monospace, monospace; }
+
+    .log-box {
+      background: #0b1115;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      max-height: 140px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      color: #a9c0ca;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .log-err { color: var(--danger); }
+    .log-ok { color: #5ce1b8; }
+
+    /* Main Chat Area */
+    .chat-pane {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(0, 168, 132, 0.05), transparent 40%),
+        radial-gradient(circle at 80% 80%, rgba(45, 114, 143, 0.06), transparent 40%),
+        #0b141a;
+    }
+
+    .chat-header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .chat-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .chat-title strong { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-title span { font-size: 12px; color: var(--muted); }
+    .header-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+
+    .banner {
+      display: none;
+      padding: 8px 16px;
+      font-size: 12.5px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .banner.visible { display: flex; }
+    .banner.error { background: #4b1d24; color: #ffd9de; border-bottom: 1px solid #752c37; }
+    .banner.info { background: #14363c; color: #c7f0f5; border-bottom: 1px solid #1f555e; }
+    .banner button { padding: 4px 10px; font-size: 11px; }
+
+    .messages-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .load-older-wrap { display: flex; justify-content: center; margin-bottom: 6px; }
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      color: var(--muted);
+      max-width: 380px;
+      line-height: 1.5;
+      font-size: 13px;
+    }
+    .empty-state h3 { color: var(--text); margin: 0 0 6px; }
+
+    .msg-row { display: flex; }
+    .msg-row.self { justify-content: flex-end; }
+    .msg-row.other { justify-content: flex-start; }
+
+    .bubble {
+      max-width: min(72%, 560px);
+      background: var(--other-bubble);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 10px;
+      padding: 8px 11px 7px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .msg-row.self .bubble { background: var(--self-bubble); }
+    .bubble.poll {
+      background: var(--poll-bg);
+      border-color: rgba(0, 168, 132, 0.4);
+      min-width: 280px;
+      max-width: min(82%, 440px);
+    }
+
+    .msg-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 11.5px;
+    }
+    .msg-sender { font-weight: 700; color: #5ce1b8; }
+    .msg-row.self .msg-sender { color: #b7f2df; }
+    .msg-seq { font-family: ui-monospace, monospace; color: var(--muted); font-size: 10.5px; }
+
+    .msg-body { font-size: 14px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+
+    .msg-foot {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 8px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .badge {
+      padding: 1px 6px;
+      border-radius: 99px;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      background: rgba(255,255,255,0.1);
+      color: #d9e6eb;
+    }
+    .badge.poll { background: rgba(0,168,132,0.22); color: #6ff0c8; }
+    .badge.cancelled { background: rgba(239,83,80,0.24); color: #ff9c9a; }
+
+    /* Poll card */
+    .poll-meta { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+    .poll-options { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+    .poll-btn {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 7px;
+      background: #0e171d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      font-weight: 600;
+      font-size: 12.5px;
+      text-align: left;
+    }
+    .poll-btn:hover:not(:disabled) { border-color: var(--accent); background: #132029; }
+    .poll-btn.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .poll-bar {
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      opacity: 0.22;
+      pointer-events: none;
+      transition: width 0.25s ease;
+    }
+    .poll-bar.YES { background: var(--yes); }
+    .poll-bar.NO { background: var(--no); }
+    .poll-bar.MAYBE { background: var(--maybe); }
+    .poll-btn > span { position: relative; z-index: 1; }
+    .poll-total { font-size: 11px; color: var(--muted); margin-top: 2px; text-align: right; }
+
+    /* Composer */
+    .composer {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 12px 18px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .composer input { flex: 1; padding: 11px 14px; font-size: 14px; border-radius: 999px; }
+    .composer button { padding: 11px 22px; border-radius: 999px; }
+
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      .sidebar { max-height: 44vh; border-right: 0; border-bottom: 1px solid var(--border); }
+      .chat-pane { height: 56vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1><span id="statusDot" class="brand-dot"></span>CircleUp Chat</h1>
+        <span id="statusBadge" class="badge">Offline</span>
+      </div>
+
+      <section class="card">
+        <h2>1. Server &amp; Group</h2>
+        <label>
+          API / WS Base URL
+          <input id="apiBase" type="url" value="http://localhost:9080" placeholder="http://localhost:9080 or http://localhost:8085">
+        </label>
+        <label>
+          Group UUID
+          <input id="groupId" type="text" placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000">
+        </label>
+        <p class="hint">Gateway mode uses <code>http://localhost:9080</code>. Direct chat-service mode uses <code>http://localhost:8085</code> (Docker) or <code>:8084</code> (local).</p>
+      </section>
+
+      <section class="card">
+        <h2>2. Authenticate</h2>
+        <div class="row">
+          <label>Email <input id="loginEmail" type="email" placeholder="alice@example.com"></label>
+          <label>Password <input id="loginPassword" type="password" placeholder="••••••"></label>
+        </div>
+        <button id="loginBtn" type="button" class="secondary">Login via Gateway (/users/login)</button>
+        <label>
+          JWT Bearer Token
+          <textarea id="token" placeholder="Paste JWT here or use Login above"></textarea>
+        </label>
+        <div id="identityPreview" class="hint">Not signed in</div>
+      </section>
+
+      <section class="card">
+        <h2>3. Connection &amp; Offline Sync Test</h2>
+        <div class="row">
+          <button id="connectBtn" type="button">Connect</button>
+          <button id="disconnectBtn" type="button" class="danger" disabled>Disconnect</button>
+        </div>
+        <div class="row">
+          <button id="goOfflineBtn" type="button" class="warn" disabled>Simulate Offline</button>
+          <button id="reconnectSyncBtn" type="button" class="secondary" disabled>Reconnect &amp; Sync</button>
+        </div>
+        <div class="row">
+          <button id="loadOlderBtn" type="button" class="secondary" disabled>Load Older</button>
+          <button id="refreshBtn" type="button" class="secondary" disabled>Fetch Missed</button>
+        </div>
+        <div class="metrics">
+          <div class="metric"><span>oldestId</span><strong id="metricOldest">—</strong></div>
+          <div class="metric"><span>newestId (cursor)</span><strong id="metricNewest">—</strong></div>
+          <div class="metric"><span>loaded</span><strong id="metricCount">0</strong></div>
+          <div class="metric"><span>deduped</span><strong id="metricDeduped">0</strong></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Event Log</h2>
+        <div id="eventLog" class="log-box"></div>
+        <p class="hint"><strong>Two-user test:</strong> open this page in two browser tabs. Log in as User A in tab 1 and User B in tab 2 using the same Group UUID. Click <em>Simulate Offline</em> on tab 2, send messages/votes from tab 1, then click <em>Reconnect &amp; Sync</em> on tab 2.</p>
+      </section>
+    </aside>
+
+    <main class="chat-pane">
+      <header class="chat-header">
+        <div class="chat-title">
+          <strong id="chatTitle">Group Chat Test Client</strong>
+          <span id="chatSubtitle">Enter Group UUID + JWT and click Connect</span>
+        </div>
+        <div class="header-actions">
+          <button id="scrollBottomBtn" type="button" class="secondary">↓ Latest</button>
+          <button id="clearViewBtn" type="button" class="secondary">Clear</button>
+        </div>
+      </header>
+
+      <div id="errorBanner" class="banner error">
+        <span id="errorText"></span>
+        <button id="dismissErrorBtn" type="button" class="secondary">Dismiss</button>
+      </div>
+      <div id="infoBanner" class="banner info">
+        <span id="infoText"></span>
+      </div>
+
+      <section id="messagesContainer" class="messages-scroll">
+        <div id="emptyState" class="empty-state">
+          <h3>Ready to test CircleUp Chat</h3>
+          <p>Zero external CDN dependencies — built-in STOMP 1.2 over native WebSocket. Supports real-time messaging, server-sequence cursor pagination (<code>afterId</code> / <code>beforeId</code>), reconnect catch-up, and live event polls.</p>
+        </div>
+      </section>
+
+      <form id="sendForm" class="composer">
+        <input id="messageInput" type="text" maxlength="2000" placeholder="Type a message..." disabled autocomplete="off">
+        <button id="sendBtn" type="submit" disabled>Send</button>
+      </form>
+    </main>
+  </div>
+
+  <script src="chat.js"></script>
+</body>
+</html>

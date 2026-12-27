@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useParams, useSearchParams } from 'react-router';
 import { readSession } from '../../../auth.js';
 import Wordmark from '../../../components/Wordmark.jsx';
 import { getGroup } from '../api.js';
@@ -15,8 +15,10 @@ const lower = (value) => String(value ?? '').toLowerCase();
 export default function ExpensesLayout() {
   const { groupId } = useParams();
   const { pathname } = useLocation();
+  const [searchParams] = useSearchParams();
   const [session] = useState(readSession);
   const base = `/groups/${groupId}/expenses`;
+  const backTo = `/groups/${groupId}`;
 
   const loadGroup = useCallback(() => getGroup(session.token, groupId), [session.token, groupId]);
   const { data: group, error, reload } = useLoad(loadGroup);
@@ -47,9 +49,9 @@ export default function ExpensesLayout() {
     <div className="exp">
       <header className="dash__bar">
         <Wordmark className="wordmark--light" />
-        <Link className="button button--ghost exp-back" to={`/groups/${groupId}`}>
+        <Link className="button button--ghost exp-back" to={backTo}>
           <ChevronLeftIcon />
-          Back to circle
+          {searchParams.get('from') === 'chat' ? 'Back to chat' : 'Back to circle'}
         </Link>
       </header>
 

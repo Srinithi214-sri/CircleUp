@@ -11,12 +11,17 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "settlements")
+// The unique pair is what stops a retried payment from being recorded twice, even when two copies of
+// the same request arrive at the same moment. Payments without a key have a null key, and nulls never
+// clash, so they are not limited.
+@Table(name = "settlements", uniqueConstraints = @UniqueConstraint(
+        name = "uk_settlements_group_idempotency_key", columnNames = {"group_id", "idempotency_key"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -44,4 +49,8 @@ public class Settlement {
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
+
+    // The Idempotency-Key header the payment was recorded with, if the client sent one
+    @Column(name = "idempotency_key", length = 100)
+    private String idempotencyKey;
 }

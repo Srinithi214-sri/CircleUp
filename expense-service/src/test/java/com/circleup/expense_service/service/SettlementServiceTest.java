@@ -34,6 +34,7 @@ import org.springframework.data.domain.Pageable;
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
+import com.circleup.expense_service.exception.IdempotencyKeyReusedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
 import com.circleup.expense_service.model.Settlement;
 import com.circleup.expense_service.repository.SettlementRepository;
@@ -101,6 +102,68 @@ class SettlementServiceTest {
         assertThat(response.getAmount()).isEqualByComparingTo(entity.getAmount());
         assertThat(response.getStatus()).isEqualTo(entity.getStatus());
         assertThat(response.getCreatedAt()).isEqualTo(entity.getCreatedAt());
+    }
+
+    // ---------- record with an Idempotency-Key ----------
+
+    @Nested
+    class RecordWithIdempotencyKey {
+
+        @Test
+        void theFirstRequestSavesThePaymentWithItsKey() {
+            when(settlementRepository.findByGroupIdAndIdempotencyKey(GROUP_ID, "key-1")).thenReturn(Optional.empty());
+
+            RecordedSettlement recorded = settlementService.recordSettlement(request("bob", "alice", "45.50"), "key-1");
+
+            ArgumentCaptor<Settlement> captor = ArgumentCaptor.forClass(Settlement.class);
+            verify(settlementRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getIdempotencyKey()).isEqualTo("key-1");
+            assertThat(recorded.replayed()).isFalse();
+            assertResponseMatches(recorded.settlement(), captor.getValue());
+        }
+
+        @Test
+        void aRetryWithTheSameKeyGetsTheEarlierPaymentAndSavesNothing() {
+            Settlement earlier = stored(SETTLEMENT_ID, "bob", "alice", "45.50",
+                    SettlementStatus.PENDING, LocalDateTime.of(2026, 12, 25, 9, 0));
+            when(settlementRepository.findByGroupIdAndIdempotencyKey(GROUP_ID, "key-1")).thenReturn(Optional.of(earlier));
+
+            // 45.5 and 45.50 are the same amount
+            RecordedSettlement recorded = settlementService.recordSettlement(request("bob", "alice", "45.5"), "key-1");
+
+            assertThat(recorded.replayed()).isTrue();
+            assertResponseMatches(recorded.settlement(), earlier);
+            verify(settlementRepository, never()).save(any());
+            verify(settlementRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void theSameKeyForADifferentPaymentIsRefused() {
+            Settlement earlier = stored(SETTLEMENT_ID, "bob", "alice", "10.00",
+                    SettlementStatus.PENDING, LocalDateTime.of(2026, 12, 25, 9, 0));
+            when(settlementRepository.findByGroupIdAndIdempotencyKey(GROUP_ID, "key-1")).thenReturn(Optional.of(earlier));
+
+            assertThatThrownBy(() -> settlementService.recordSettlement(request("bob", "alice", "20.00"), "key-1"))
+                    .isInstanceOf(IdempotencyKeyReusedException.class);
+            assertThatThrownBy(() -> settlementService.recordSettlement(request("carol", "alice", "10.00"), "key-1"))
+                    .isInstanceOf(IdempotencyKeyReusedException.class);
+            verify(settlementRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void withoutAKeyEveryRequestIsANewPayment() {
+            settlementService.recordSettlement(request("bob", "alice", "10.00"), null);
+
+            verify(settlementRepository, never()).findByGroupIdAndIdempotencyKey(any(), any());
+            assertThat(captureSaved().getIdempotencyKey()).isNull();
+        }
+
+        @Test
+        void anInvalidPaymentIsRefusedBeforeTheKeyIsLookedUp() {
+            assertThatThrownBy(() -> settlementService.recordSettlement(request("bob", "bob", "10.00"), "key-1"))
+                    .isInstanceOf(IllegalArgumentException.class);
+            verifyNoMoreInteractions(settlementRepository);
+        }
     }
 
     // ---------- create ----------
@@ -262,7 +325,7 @@ class SettlementServiceTest {
             LocalDateTime createdAt = LocalDateTime.of(2026, 12, 10, 8, 0);
             Settlement entity = stored(SETTLEMENT_ID, "bob", "alice", "40.00",
                     SettlementStatus.PENDING, createdAt);
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.of(entity));
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(entity));
 
             SettlementResponse response = settlementService.updateSettlementStatus(
                     SETTLEMENT_ID, SettlementStatus.COMPLETED);
@@ -283,22 +346,22 @@ class SettlementServiceTest {
         }
 
         @Test
-        void findsBeforeSaving() {
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.of(
+        void locksAndFindsBeforeSaving() {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
                     stored(SETTLEMENT_ID, "bob", "alice", "40.00",
                             SettlementStatus.PENDING, LocalDateTime.now())));
 
             settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
 
             InOrder order = inOrder(settlementRepository);
-            order.verify(settlementRepository).findById(SETTLEMENT_ID);
+            order.verify(settlementRepository).findByIdForUpdate(SETTLEMENT_ID);
             order.verify(settlementRepository).save(any(Settlement.class));
             verifyNoMoreInteractions(settlementRepository);
         }
 
         @Test
         void completedToCompletedIsAllowed() {
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.of(
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
                     stored(SETTLEMENT_ID, "bob", "alice", "40.00",
                             SettlementStatus.COMPLETED, LocalDateTime.now())));
 
@@ -323,7 +386,7 @@ class SettlementServiceTest {
         void cancelledSettlementCannotBeCompletedAndIsLeftUnchanged() {
             Settlement cancelled = stored(SETTLEMENT_ID, "bob", "alice", "40.00",
                     SettlementStatus.CANCELLED, LocalDateTime.now());
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.of(cancelled));
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(cancelled));
 
             assertThatThrownBy(() ->
                     settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
@@ -343,11 +406,36 @@ class SettlementServiceTest {
 
         @Test
         void missingSettlementIsNotFound() {
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.empty());
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> settlementService.updateSettlementStatus(
                     SETTLEMENT_ID, SettlementStatus.COMPLETED))
                     .isInstanceOf(SettlementNotFoundException.class);
+        }
+
+        // What decides whether the payer and the receiver are notified
+        @Test
+        void changeStatusSaysWhenThisCallCompletedThePayment() {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
+                    stored(SETTLEMENT_ID, "bob", "alice", "40.00",
+                            SettlementStatus.PENDING, LocalDateTime.now())));
+
+            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
+
+            assertThat(change.completedNow()).isTrue();
+            assertThat(change.settlement().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+        }
+
+        @Test
+        void changeStatusOnAnAlreadyCompletedPaymentDoesNotCountAgain() {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
+                    stored(SETTLEMENT_ID, "bob", "alice", "40.00",
+                            SettlementStatus.COMPLETED, LocalDateTime.now())));
+
+            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
+
+            assertThat(change.completedNow()).isFalse();
+            assertThat(change.settlement().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
         }
     }
 }

@@ -3,10 +3,12 @@ import { Link, NavLink } from 'react-router';
 import { lower, memberCount, ROLE_LABELS } from '../format.js';
 import Avatar from './Avatar.jsx';
 import CircleRing from './CircleRing.jsx';
-import { CalendarIcon, InviteIcon, LinkIcon, LogOutIcon, PlusIcon, ReceiptIcon, SearchIcon } from './Icons.jsx';
+import { BellIcon, ChatIcon, InviteIcon, LinkIcon, LogOutIcon, PlusIcon, SearchIcon } from './Icons.jsx';
 
 // The blue column on the left (concept A): who you are, your circles, and the quick actions.
-export default function Sidebar({ session, circles, error, onRetry, selectedId, onCreate, onJoin, onInvite, onLogOut }) {
+export default function Sidebar({
+  session, circles, error, onRetry, selectedId, onCreate, onJoin, onInvite, onLogOut, unread = 0, onNotifications,
+}) {
   const [query, setQuery] = useState('');
   const items = circles?.items ?? [];
   const shown = query.trim()
@@ -24,6 +26,18 @@ export default function Sidebar({ session, circles, error, onRetry, selectedId, 
             {circles ? `${total} ${total === 1 ? 'circle' : 'circles'}` : '\u00a0'}
           </span>
         </div>
+        <button
+          type="button"
+          className="side__round side__bell"
+          aria-label={unread > 0 ? `Notifications, ${unread} new` : 'Notifications'}
+          title="Notifications"
+          onClick={onNotifications}
+        >
+          <BellIcon />
+          {unread > 0 && (
+            <span className="side__badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>
+          )}
+        </button>
         <button type="button" className="side__round" aria-label="Log out" title="Log out" onClick={onLogOut}>
           <LogOutIcon />
         </button>
@@ -87,29 +101,16 @@ export default function Sidebar({ session, circles, error, onRetry, selectedId, 
         )}
       </nav>
 
-      {/* The design's three quick actions. They act on the circle that's open. */}
+      {/* Bottom-left quick actions: Chats and Invite (Add Expense lives inside the chat composer). */}
       <div className="side__actions">
-        <button type="button" className="side__action" disabled aria-describedby="side-soon">
-          <CalendarIcon />
-          Plan event
-          <span className="soon-tag">Soon</span>
-        </button>
-        {selectedId ? (
-          <Link className="side__action" to={`/groups/${selectedId}/expenses/new`}>
-            <ReceiptIcon />
-            Add expense
-          </Link>
-        ) : (
-          <button type="button" className="side__action" disabled>
-            <ReceiptIcon />
-            Add expense
-          </button>
-        )}
+        <Link className="side__action" to={selectedId ? `/groups/${selectedId}` : '/dashboard'}>
+          <ChatIcon />
+          Chats
+        </Link>
         <button type="button" className="side__action" disabled={!selectedId} onClick={onInvite}>
           <InviteIcon />
           Invite
         </button>
-        <span id="side-soon" className="sr-only">Events are coming soon.</span>
       </div>
     </aside>
   );

@@ -12,6 +12,20 @@ const base = {
   focusable: false,
 };
 
+export const BellIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+  </svg>
+);
+
+export const VideoIcon = (p) => (
+  <svg {...base} {...p}>
+    <rect x="2" y="6" width="13" height="12" rx="2" />
+    <path d="m15 11 6-4v10l-6-4" />
+  </svg>
+);
+
 export const PlusIcon = (p) => (
   <svg {...base} strokeWidth={2.2} {...p}><path d="M12 5v14M5 12h14" /></svg>
 );
@@ -60,4 +74,31 @@ export const MoreIcon = (p) => (
 
 export const ChevronLeftIcon = (p) => (
   <svg {...base} {...p}><path d="m15 18-6-6 6-6" /></svg>
+);
+
+export const ChatIcon = (p) => (
+  <svg {...base} width={20} height={20} {...p}>
+    <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7a8.6 8.6 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z" />
+  </svg>
+);
+
+export const SettleIcon = (p) => (
+  <svg {...base} width={20} height={20} {...p}>
+    <path d="M7 7h11l-3-3M17 17H6l3 3" />
+  </svg>
+);
+
+export const ImageIcon = (p) => (
+  <svg {...base} {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="2" />
+    <path d="m21 16-5-5-9 9" />
+  </svg>
+);
+
+export const PinIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11Z" />
+    <circle cx="12" cy="10" r="2.5" />
+  </svg>
 );

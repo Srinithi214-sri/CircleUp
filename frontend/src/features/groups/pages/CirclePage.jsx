@@ -1,22 +1,23 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
-import { getGroupExpenses } from '../../expenses/api.js';
+import LocationMap from '../../locations/LocationMap.jsx';
+import LocationPins from '../../locations/LocationPins.jsx';
+import LocationSharing from '../../locations/LocationSharing.jsx';
+import { useGroupLocations } from '../../locations/useGroupLocations.js';
+import { useGroupPins } from '../../locations/useGroupPins.js';
+import GroupChatPanel from '../../chat/components/GroupChatPanel.jsx';
 import { getCircle, getInviteCode } from '../api.js';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
-import { ChevronLeftIcon, PeopleIcon } from '../components/Icons.jsx';
+import { ChatIcon, ChevronLeftIcon, ImageIcon, PeopleIcon, PinIcon, VideoIcon } from '../components/Icons.jsx';
 import { InviteDialog, InvitePill } from '../components/InviteCode.jsx';
 import MembersPanel from '../components/MembersPanel.jsx';
-import Thread from '../components/Thread.jsx';
 import { CIRCLE_GONE, describeError } from '../errors.js';
 import { lower, memberCount, yourRoleText } from '../format.js';
 import { useLoad } from '../hooks.js';
 // import Thread from '../components/Thread.jsx';
 
-// How many recent expenses the thread shows; the rest are one click away on the expenses screen
-const RECENT_EXPENSES = 30;
-
-// /groups/:groupId. A new copy for every circle (see the key below), so nothing from the previous
-// circle (an open panel, a half-typed form) carries over when you switch.
+// /groups/:groupId — Primary unified Group Chat experience with Calls, Invites, and Members/Roles.
+// A fresh instance mounts per circle (key={groupId}) while reusing GroupsLayout's single shared STOMP socket.
 export default function CircleRoute() {
   const { groupId } = useParams();
   return <CirclePage key={groupId} groupId={groupId} />;
@@ -24,10 +25,25 @@ export default function CircleRoute() {
 
 function CirclePage({ groupId }) {
   const navigate = useNavigate();
-  const { session, myId, reloadCircles, inviteOpen, closeInvite } = useOutletContext();
+
+  const base = `/groups/${groupId}`;
+
+  const {
+    session,
+    myId,
+    reloadCircles,
+    inviteOpen,
+    closeInvite,
+    subscribeGroup,
+    liveStatus,
+    chatSocket,
+    chatStatus,
+    notifications,
+  } = useOutletContext();
+
   const [membersOpen, setMembersOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const base = `/groups/${groupId}`;
+  const [locationOpen, setLocationOpen] = useState(false);
 
   const loadCircle = useCallback(() => getCircle(session.token, groupId), [session.token, groupId]);
   const circle = useLoad(loadCircle);
@@ -36,23 +52,36 @@ function CirclePage({ groupId }) {
   const myRole = me?.role ?? 'MEMBER';
   const canSeeCode = myRole === 'OWNER' || myRole === 'ADMIN';
 
-  // Only the owner and admins may see the code; for anyone else this asks for nothing
   const loadCode = useCallback(
     () => (canSeeCode ? getInviteCode(session.token, groupId) : Promise.resolve(null)),
     [canSeeCode, session.token, groupId],
   );
   const code = useLoad(loadCode);
 
-  const loadExpenses = useCallback(
-    () => getGroupExpenses(session.token, groupId, { page: 0, size: RECENT_EXPENSES }),
-    [session.token, groupId],
+  const live = useGroupLocations(groupId, session.token, subscribeGroup, liveStatus);
+  const members = circle.data?.members;
+  const memberNames = useMemo(() => new Map(members?.map((m) => [lower(m.userId), m.name])), [members]);
+  const mapLocations = useMemo(
+    () =>
+      live.locations.map(({ userId, latitude, longitude }) => ({
+        userId,
+        name: memberNames.get(lower(userId)) ?? 'Member',
+        latitude,
+        longitude,
+      })),
+    [live.locations, memberNames],
   );
-  const expenses = useLoad(loadExpenses);
+  const pins = useGroupPins(groupId, session.token);
+  const mapPins = useMemo(
+    () => pins.pins.map((pin) => ({ ...pin, name: memberNames.get(lower(pin.userId)) ?? 'Member' })),
+    [pins.pins, memberNames],
+  );
+  const myLiveLocation = live.locations.find((l) => lower(l.userId) === myId);
 
   const changed = useCallback(() => {
     circle.reload();
     code.reload();
-    reloadCircles(); // member counts and your role show in the sidebar too
+    reloadCircles();
   }, [circle, code, reloadCircles]);
 
   const left = useCallback(() => {
@@ -93,7 +122,7 @@ function CirclePage({ groupId }) {
   const owner = data.members.find((m) => m.role === 'OWNER');
 
   return (
-    <main className="circle">
+    <main className="circle circle--chat">
       <header className="circle__header">
         {backLink}
         <div className="circle__heading">
@@ -104,6 +133,18 @@ function CirclePage({ groupId }) {
         </div>
         <div className="circle__header-actions">
           {canSeeCode && code.data?.inviteCode && <InvitePill code={code.data.inviteCode} />}
+          <Link className="pill-button pill-button--outline" to={`${base}/call`}>
+            <VideoIcon />
+            Call
+          </Link>
+          <Link className="pill-button pill-button--outline" to={`${base}/media`}>
+            <ImageIcon />
+            Photos
+          </Link>
+          <button type="button" className="pill-button pill-button--outline" onClick={() => setLocationOpen((open) => !open)}>
+            {locationOpen ? <ChatIcon /> : <PinIcon />}
+            {locationOpen ? 'Chat' : 'Location'}
+          </button>
           <button type="button" className="pill-button pill-button--outline" onClick={() => setMembersOpen(true)}>
             <PeopleIcon />
             Members
@@ -111,7 +152,29 @@ function CirclePage({ groupId }) {
         </div>
       </header>
 
-      <Thread circle={data} expenses={expenses} myId={myId} base={base} />
+      {/* Location and chat take turns. Both stay mounted: switching back to the chat must not stop
+          sharing your location, or lose a half-written message. */}
+      <section className="circle-locations" hidden={!locationOpen} aria-labelledby="circle-locations-title">
+        <div className="circle-locations__header">
+          <h2 id="circle-locations-title" className="circle-locations__title">Live locations</h2>
+          {liveStatus === 'offline' && <span className="circle-locations__status">Reconnecting…</span>}
+        </div>
+        <LocationSharing groupId={groupId} token={session.token} myLiveLocation={myLiveLocation} />
+        <LocationPins groupId={groupId} token={session.token} pins={pins} />
+        {live.error && (
+          <div className="banner banner--error circle-locations__error" role="alert">
+            <p>{describeError(live.error, { 403: CIRCLE_GONE })}</p>
+            <button type="button" className="button button--small" onClick={live.refresh}>Try again</button>
+          </div>
+        )}
+        {locationOpen && (
+          <LocationMap
+            locations={mapLocations}
+            pins={mapPins}
+            emptyText={live.loading && mapLocations.length === 0 ? 'Loading locations…' : undefined}
+          />
+        )}
+      </section>
 
       {/* The design's composer: actions, not a text box. Chat will have its own screen. */}
       <footer className="composer">
@@ -127,6 +190,17 @@ function CirclePage({ groupId }) {
         </Link>
         <span id="composer-soon" className="sr-only">Events are coming soon.</span>
       </footer>
+
+      <div className="circle__chat" hidden={locationOpen}>
+        <GroupChatPanel
+          groupId={groupId}
+          members={data.members}
+          session={session}
+          chatSocket={chatSocket}
+          connectionStatus={chatStatus}
+          notifications={notifications}
+        />
+      </div>rigin/main
 
       <MembersPanel
         open={membersOpen}
@@ -157,6 +231,7 @@ function CirclePage({ groupId }) {
         code={code.data?.inviteCode}
         canSee={canSeeCode}
         ownerName={owner?.name}
+        inviterName={session.name}
         onRenewed={code.reload}
       />
     </main>

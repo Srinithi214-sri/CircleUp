@@ -28,6 +28,8 @@ public class SecurityConfiguration {
                     auth.
                             requestMatchers("/users/register").permitAll()
                             .requestMatchers("/users/login").permitAll()
+                            .requestMatchers("/users/refresh").permitAll()
+                            .requestMatchers("/users/logout").permitAll()
                             .anyRequest().authenticated();
                 });
         return httpSecurity.build();

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import org.springframework.security.access.AccessDeniedException;
@@ -43,6 +44,14 @@ public class NotificationService {
     //Same as notifyGroup, but only the members that pass the filter are notified (e.g. an expense's participants)
     public int notifyMembers(UUID groupId, UUID senderId, String type, String message, UUID referenceId,
             Predicate<UUID> recipients) {
+        return notifyEach(groupId, senderId, type, referenceId,
+                memberId -> recipients.test(memberId) ? message : null);
+    }
+
+    //Each member gets the message messageFor gives them; a member it gives null is not notified.
+    //For notifications worded for the reader, e.g. "Asha paid you" and "Your payment to Ravi".
+    public int notifyEach(UUID groupId, UUID senderId, String type, UUID referenceId,
+            Function<UUID, String> messageFor) {
         Set<UUID> members = groupClient.getMembers(groupId);
         if (!members.contains(senderId)) {
             throw new AccessDeniedException("Only members can notify the group");
@@ -51,14 +60,14 @@ public class NotificationService {
         Instant now = Instant.now();
         List<Notification> notifications = members.stream()
                 .filter(memberId -> !memberId.equals(senderId))
-                .filter(recipients)
+                .filter(memberId -> messageFor.apply(memberId) != null)
                 .map(memberId -> {
                     Notification notification = new Notification();
                     notification.setRecipientId(memberId);
                     notification.setSenderId(senderId);
                     notification.setGroupId(groupId);
                     notification.setType(type);
-                    notification.setMessage(message);
+                    notification.setMessage(messageFor.apply(memberId));
                     notification.setReferenceId(referenceId);
                     notification.setCreatedAt(now);
                     return notification;

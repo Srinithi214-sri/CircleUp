@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -45,10 +46,12 @@ import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.exception.GroupNotAccessibleException;
 import com.circleup.expense_service.exception.GroupServiceUnavailableException;
+import com.circleup.expense_service.exception.IdempotencyKeyReusedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
 import com.circleup.expense_service.security.AuthenticatedRequests;
 import com.circleup.expense_service.security.Caller;
 import com.circleup.expense_service.security.TestJwt;
+import com.circleup.expense_service.service.RecordedSettlement;
 import com.circleup.expense_service.service.SettlementAccessService;
 
 @WebMvcTest(SettlementController.class)
@@ -386,6 +389,62 @@ class SettlementControllerTest {
 
             mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(json))
                     .andExpect(status().isCreated());
+        }
+    }
+
+    // ---------- Idempotency-Key ----------
+
+    @Nested
+    class IdempotencyKeyHeader {
+
+        @Test
+        void theKeyIsPassedOnAndTheFirstRequestIsAPlain201() throws Exception {
+            when(settlementAccessService.recordSettlement(any(SettlementRequest.class), eq("key-1"), anyCaller()))
+                    .thenReturn(new RecordedSettlement(
+                            response(SETTLEMENT_ID, BOB, ALICE, "45.50", SettlementStatus.PENDING, CREATED_AT), false));
+
+            mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)
+                            .header("Idempotency-Key", "key-1"))
+                    .andExpect(status().isCreated())
+                    .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                    .andExpect(jsonPath("$.settlementId").value(SETTLEMENT_ID));
+
+            verify(settlementAccessService).recordSettlement(any(SettlementRequest.class), eq("key-1"), anyCaller());
+            verifyNoMoreInteractions(settlementAccessService);
+        }
+
+        @Test
+        void aRetryGetsTheSamePaymentMarkedAsReplayed() throws Exception {
+            when(settlementAccessService.recordSettlement(any(SettlementRequest.class), eq("key-1"), anyCaller()))
+                    .thenReturn(new RecordedSettlement(
+                            response(SETTLEMENT_ID, BOB, ALICE, "45.50", SettlementStatus.PENDING, CREATED_AT), true));
+
+            mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)
+                            .header("Idempotency-Key", "key-1"))
+                    .andExpect(status().isCreated())
+                    .andExpect(header().string("Idempotent-Replayed", "true"))
+                    .andExpect(jsonPath("$.settlementId").value(SETTLEMENT_ID));
+        }
+
+        @Test
+        void theSameKeyForADifferentPaymentIs422() throws Exception {
+            when(settlementAccessService.recordSettlement(any(SettlementRequest.class), eq("key-1"), anyCaller()))
+                    .thenThrow(new IdempotencyKeyReusedException());
+
+            mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)
+                            .header("Idempotency-Key", "key-1"))
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.message").value(
+                            "This Idempotency-Key was already used for a different payment. Use a new key for a new payment."));
+        }
+
+        @Test
+        void withoutTheHeaderThePaymentIsRecordedAsBefore() throws Exception {
+            mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON))
+                    .andExpect(status().isCreated());
+
+            verify(settlementAccessService).createSettlement(any(SettlementRequest.class), anyCaller());
+            verifyNoMoreInteractions(settlementAccessService);
         }
     }
 

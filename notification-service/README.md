@@ -9,7 +9,7 @@ This service does two jobs:
  who calls it                         what it does                     what it uses
  browsers   REST /notifications  ──▶  save and list notifications ──▶  Postgres notify_db
  expense-service   gRPC :9091    ──▶                              ──▶  group-service (gRPC: who is a member)
- browsers   WebSocket /ws        ◀─▶  live updates, call signals  ◀──  Valkey (circleup:realtime-events, ...)
+ browsers   WebSocket /notification/ws ◀─▶  live updates, call signals  ◀──  Valkey (circleup:realtime-events, ...)
 ```
 
 - Port: **8086** for REST and the WebSocket, **9091** for gRPC
@@ -29,6 +29,14 @@ The code keeps the two jobs apart: the notification side is in `controller`, `se
 
 Both need `Authorization: Bearer <token>`. Other services create notifications over gRPC; see [notification.proto](src/main/proto/notification.proto).
 
+| gRPC call | Who sends it | Who is notified | `type` | Message |
+|---|---|---|---|---|
+| `SendNotification` | any service; event-service after an event is created or cancelled | every other member of the group | the one sent (`EVENT` from event-service) | the one sent, e.g. `New event: Board game night (28 Dec, 18:00)` |
+| `ExpenseCreated` | expense-service, after an expense is saved | its participants, except the creator | `EXPENSE` | `New expense: Dinner (90.00)` |
+| `PaymentCompleted` | expense-service, the first time a payment is marked as paid | the payer and the receiver, except whoever marked it | `PAYMENT` | to the receiver `Ravi paid you 500.00`; to the payer `Your payment of 500.00 to Meera was marked as paid` |
+
+Only group members are notified. For `PAYMENT`, `referenceId` is the settlement's id.
+
 **Every new notification is also pushed live** to the recipient's `/user/queue/updates`, in the same shape as `GET /notifications` returns, so the frontend can add it to the list straight away:
 
 ```json
@@ -44,13 +52,13 @@ The notification is saved first and pushed second. If the push is lost (Valkey d
 
 ## 1. Connecting from a browser
 
-The browser opens a WebSocket to `/ws` and speaks **STOMP** on top of it. Use [`@stomp/stompjs`](https://www.npmjs.com/package/@stomp/stompjs):
+The browser opens a WebSocket to `/notification/ws` and speaks **STOMP** on top of it. Use [`@stomp/stompjs`](https://www.npmjs.com/package/@stomp/stompjs):
 
 ```js
 import { Client } from '@stomp/stompjs';
 
 const client = new Client({
-  brokerURL: 'ws://localhost:9080/ws',          // through APISIX; ws://localhost:8086/ws to skip the gateway
+  brokerURL: 'ws://localhost:9080/notification/ws',          // through APISIX; ws://localhost:8086/notification/ws to skip the gateway
   connectHeaders: { Authorization: `Bearer ${token}` },   // the same token you send to the REST APIs
   heartbeatIncoming: 10000,
   heartbeatOutgoing: 10000,
@@ -109,7 +117,7 @@ When a subscription is refused, the connection **stays open**. You get a message
 | 403 | You can't subscribe to X. Use /topic/groups/{groupId} or a /user/queue/ destination. |
 | 503 | Your group membership can't be checked right now. Try again in a moment. |
 
-**Removed from a group:** when group-service says a member was removed, the user's subscription to that group is ended and this arrives on `/user/queue/updates`:
+**Removed from a group:** when group-service says a member left or was removed, the user's subscription to that group is ended, and this arrives on `/user/queue/updates` on every connection they have open, subscribed to the group or not:
 
 ```json
 { "type": "GROUP_ACCESS_ENDED", "payload": { "groupId": "2b0c..." } }
@@ -165,13 +173,13 @@ The browser receives `{ "type": <type>, "payload": <payload as JSON> }`.
 **Chat message to a group:**
 
 ```
-XADD circleup:realtime-events * type CHAT_MESSAGE target group:2b0c6d2e-0b7e-4a35-9a43-1c5f0e2d7a10 payload '{"messageId":"9d1...","senderId":"a41c...","text":"Who is bringing the snacks?","sentAt":"2026-12-24T10:15:00Z"}'
+XADD circleup:realtime-events MAXLEN ~ 10000 * type CHAT_MESSAGE target group:2b0c6d2e-0b7e-4a35-9a43-1c5f0e2d7a10 payload '{"messageId":"9d1...","senderId":"a41c...","text":"Who is bringing the snacks?","sentAt":"2026-12-24T10:15:00Z"}'
 ```
 
 **Expense notification to one person:**
 
 ```
-XADD circleup:realtime-events * type EXPENSE_ADDED target user:6f1e4b8a-3c2d-4e5f-8a9b-0c1d2e3f4a5b payload '{"expenseId":"77a...","groupId":"2b0c...","description":"Dinner","amount":"1200.00","yourShare":"300.00","paidBy":"a41c..."}'
+XADD circleup:realtime-events MAXLEN ~ 10000 * type EXPENSE_ADDED target user:6f1e4b8a-3c2d-4e5f-8a9b-0c1d2e3f4a5b payload '{"expenseId":"77a...","groupId":"2b0c...","description":"Dinner","amount":"1200.00","yourShare":"300.00","paidBy":"a41c..."}'
 ```
 
 From Spring Boot (spring-boot-starter-data-redis):
@@ -183,22 +191,34 @@ redis.opsForStream().add(StreamRecords.newRecord()
         .ofMap(Map.of(
                 "type", "EXPENSE_ADDED",
                 "target", "user:" + userId,
-                "payload", jsonMapper.writeValueAsString(event))));
+                "payload", jsonMapper.writeValueAsString(event))),
+        XAddOptions.maxlen(10_000).approximateTrimming(true));
 ```
 
 Things to know:
 
 - **Only people connected at that moment get it.** Each instance starts reading from new entries when it boots, and nothing is stored for people who are offline. If something must not be missed (an unread chat message, an expense), save it in your own service too. This service only makes it show up instantly.
+- **Always trim the stream** (`MAXLEN ~ 10000`, as above). A stream only grows, so without this Valkey slowly fills up.
 - **You decide who receives it.** For `group:` targets, membership was checked when the browser subscribed. For `user:` targets, nothing is checked; you're saying "send this to this person".
 - An entry with a missing field, invalid JSON in `payload`, or a bad `target` is skipped with a warning in the log. It doesn't stop later entries.
 - Keep payloads small (ids and a short summary). The browser can fetch the full details over REST.
+
+**Retention: entries are kept for about five minutes.** Every 30 seconds this service removes every entry older than five minutes from `circleup:realtime-events` (`XTRIM circleup:realtime-events MINID = <Valkey's time - 5 min>`, exact, taken from Valkey's own clock). In practice an entry stays readable for 5 to 5.5 minutes.
+
+- **It applies to every publisher** that uses `circleup:realtime-events`, not only to notifications. Don't trim this stream yourself (no `MAXLEN`/`MINID` on your `XADD`, no `XTRIM`): retention is set here, for everyone.
+- **The stream is not storage.** Anything that must be kept (a chat message, an expense, a location history) must be saved by the service that owns it. Clients that reconnect reload over REST.
+- **Trimming limits what can be read from the stream, not what is on disk.** Valkey stops returning a trimmed entry at once, but its append-only file (AOF) keeps the original `XADD` until Valkey next rewrites that file, and snapshots or backups keep whatever they captured. Don't treat the five minutes as a guarantee that data is erased.
+- If Valkey is unreachable, the cleanup logs a warning and tries again 30 seconds later. Delivery is not affected.
+- **`circleup:group-events` is not affected.** Its readers use consumer groups and catch up after downtime; group-service keeps its length in check.
+- It runs only when `circleup.events.enabled` is `true` (the default), like the stream readers. The code is in `realtime/delivery/RealtimeStreamRetention.java`.
 
 **Group-service events** are read from `circleup:group-events` (the stream group-service already uses):
 
 | `type` | Fields | What happens |
 |---|---|---|
 | `GROUP_DELETED` | `groupId` | The group's notifications are deleted. The remembered memberships for that group are forgotten, so nobody can subscribe to it again. Nothing more is sent to its topic. |
-| `MEMBER_REMOVED` | `groupId`, `userId` | That user's subscription to the group is ended; they get `GROUP_ACCESS_ENDED`. **group-service doesn't publish this yet.** Until it does, a removed member keeps receiving group messages until they reconnect, or for up to 60 seconds after that. |
+| `MEMBER_REMOVED` | `groupId`, `userId`, `name`, `removedBy` | Published when someone leaves or is removed. That user's subscription to the group is ended, and every connection they have gets `GROUP_ACCESS_ENDED`, whether or not it was subscribed to the group. |
+| `MEMBER_ADDED`, `CALL_STARTED`, `CALL_ENDED` | `groupId`, `userId`, `name` | Nothing here. chat-service writes them as lines in the chat. Ringing comes from call-service through `circleup:realtime-events`. |
 
 ---
 
@@ -254,7 +274,7 @@ Tests (no Docker, Postgres, Valkey or group-service needed; they use an in-memor
 
 | Package | What it does |
 |---|---|
-| `config` | Security (REST, gRPC, and letting the `/ws` handshake through), the gRPC client for group-service |
+| `config` | Security (REST, gRPC, and letting the `/notification/ws` handshake through), the gRPC client for group-service |
 | `controller` | `GET /notifications`, mark as read, and the gRPC endpoint other services call |
 | `service` | Saves notifications for the right members, then pushes each one live |
 | `events` | Deletes a deleted group's notifications (reads `circleup:group-events` with a consumer group) |

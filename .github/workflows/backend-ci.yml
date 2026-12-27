@@ -78,6 +78,26 @@ jobs:
           cache: maven
           cache-dependency-path: ${{ matrix.service }}/pom.xml
 
+      # mvnw downloads Maven itself (~10 MB) the first time. Keeping that download between runs
+      # means most runs skip it.
+      - name: Cache the Maven download
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles(format('{0}/.mvn/wrapper/maven-wrapper.properties', matrix.service)) }}
+
+      # A network hiccup while downloading Maven shouldn't fail the pull request, so try up to 3 times.
+      # Only this download is retried: a failing test in the next step still fails straight away.
+      - name: Download Maven
+        working-directory: ${{ matrix.service }}
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw --batch-mode --version && exit 0
+            echo "Downloading Maven failed (attempt $attempt of 3), trying again in 15 seconds"
+            sleep 15
+          done
+          exit 1
+
       - name: Build and Test
         working-directory: ${{ matrix.service }}
         run: ./mvnw --batch-mode --no-transfer-progress verify

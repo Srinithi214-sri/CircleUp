@@ -19,7 +19,7 @@ import com.example.circleup.realtime.session.ConnectionRegistry;
 //STOMP over WebSocket. STOMP is a small text protocol on top of the WebSocket: the browser CONNECTs,
 //SUBSCRIBEs to destinations (like topics), and SENDs messages to destinations.
 //
-//  /ws            where the browser opens the WebSocket (through the gateway: ws://localhost:9080/ws)
+//  /notification/ws  where the browser opens the WebSocket (through the gateway: ws://localhost:9080/notification/ws)
 //  /topic/...     shared destinations: everyone subscribed gets the message (one topic per group)
 //  /queue/...     private destinations. A browser subscribes to /user/queue/x, and Spring gives
 //                 each user their own copy of /queue/x, so only they receive what is sent to it.
@@ -59,7 +59,7 @@ public class WebSocketConfiguration implements WebSocketMessageBrokerConfigurer 
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         //Browsers send the page's address in the Origin header; other websites cannot open a connection.
         //Non-browser clients (tests, command-line tools) send no Origin and are let through to CONNECT.
-        registry.addEndpoint("/ws").setAllowedOriginPatterns(allowedOrigins);
+        registry.addEndpoint("/notification/ws").setAllowedOriginPatterns(allowedOrigins);
         registry.setErrorHandler(stompErrorHandler);
     }
 

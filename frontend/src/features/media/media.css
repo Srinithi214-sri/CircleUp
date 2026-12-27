@@ -1,0 +1,316 @@
+/* Media screens: photos and shared albums. Uses the tokens from styles.css only. */
+.media {
+  min-height: 100dvh;
+}
+
+.media__main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 5vw, 3rem) clamp(1.25rem, 5vw, 3rem) 4rem;
+}
+
+/* Icons sit next to button text; small buttons are still 44px tall for fingers */
+.media .button {
+  gap: 0.4rem;
+  text-decoration: none;
+}
+
+.media .button--small,
+.media .button--ghost {
+  min-height: 2.75rem;
+}
+
+.media-back {
+  flex: none;
+}
+
+.media-back-link {
+  align-self: flex-start;
+}
+
+/* Secondary action: outline pill */
+.media .media-outline {
+  background: transparent;
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+
+.media .media-outline:hover {
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  color: var(--blue-deep);
+}
+
+.media .media-button--danger {
+  background: var(--error);
+  color: var(--paper);
+}
+
+.media .media-button--danger:hover {
+  background: color-mix(in srgb, var(--error) 82%, black);
+}
+
+/* ---------- Heading and circle picker ---------- */
+.media__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.media__heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.media__title,
+.media-album-title {
+  font-family: var(--display);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--blue);
+  overflow-wrap: anywhere;
+}
+
+.media__title {
+  font-size: clamp(1.75rem, 1.3rem + 1.8vw, 2.5rem);
+}
+
+.media-album-title {
+  margin: 0;
+  font-size: clamp(1.4rem, 1.1rem + 1.2vw, 1.9rem);
+  letter-spacing: -0.02em;
+}
+
+.media__subtitle,
+.media-note {
+  margin: 0;
+  color: var(--muted);
+}
+
+.media-note {
+  font-size: 0.875rem;
+}
+
+.media-picker {
+  flex: 0 1 18rem;
+}
+
+/* ---------- Sections ---------- */
+.media-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* The shared banner brings its own top margin; the gaps already space it */
+.media .banner {
+  margin-top: 0;
+}
+
+.media-label {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.media-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  margin: 0;
+  padding: 1.5rem;
+  border: 1.5px dashed var(--line);
+  border-radius: 1rem;
+  color: var(--muted);
+}
+
+/* ---------- Cards and forms ---------- */
+.media-card {
+  padding: 1rem 1.25rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1rem;
+  background: var(--field);
+  color: var(--ink);
+}
+
+.media-card--mine {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--paper);
+}
+
+.media-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.media-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.media input[type='file'].field__input {
+  height: auto;
+  min-height: 3rem;
+  padding: 0.6rem 0.95rem;
+}
+
+.media-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.media-confirm p {
+  margin: 0;
+}
+
+/* ---------- Albums ---------- */
+.media-albums {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.media-album {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  height: 100%;
+  text-decoration: none;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.media-album:hover {
+  border-color: var(--blue);
+  color: var(--ink);
+}
+
+.media-album.media-card--mine:hover {
+  background: var(--blue-deep);
+  border-color: var(--blue-deep);
+  color: var(--paper);
+}
+
+.media-album__name {
+  font-weight: 600;
+  color: var(--blue);
+  overflow-wrap: anywhere;
+}
+
+.media-album__meta {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.media-card--mine .media-album__name {
+  color: var(--paper);
+}
+
+.media-card--mine .media-album__meta,
+.media-card--mine .media-photo__meta,
+.media-card--mine .media-thumb__empty {
+  color: color-mix(in srgb, var(--paper) 80%, transparent);
+}
+
+/* ---------- Photos ---------- */
+.media-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.75rem;
+}
+
+.media-photo {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.media-thumb {
+  aspect-ratio: 4 / 3;
+  background: var(--blue-deep);
+}
+
+.media-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.media-thumb__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 100%;
+  padding: 1rem;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.media-photo__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem 1rem;
+}
+
+.media-photo__name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.media-photo__meta {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.media-card--mine :focus-visible {
+  outline-color: var(--paper);
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 520px) {
+  .media__top,
+  .media-form__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .media-picker {
+    flex-basis: auto;
+  }
+
+  .media-albums,
+  .media-photos {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-album {
+    transition: none;
+  }
+}

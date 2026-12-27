@@ -9,10 +9,11 @@ global_rules:
 
       # Websites that browsers allow to call the API. Add the real frontend address here.
       cors:
-        allow_origins: "http://localhost:3000,http://localhost:5173"
+        allow_origins: "http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085"
         allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
-        allow_headers: "Authorization,Content-Type,X-Request-Id"
-        expose_headers: "X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset"
+        # Idempotency-Key: sent when recording a payment, so a retry is never recorded twice (expense-service)
+        allow_headers: "Authorization,Content-Type,X-Request-Id,Idempotency-Key"
+        expose_headers: "X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Idempotent-Replayed"
         max_age: 600
         allow_credential: false
 
@@ -63,11 +64,61 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
+  # Refresh and logout work with a refresh token even after the access token has expired
+  - id: refresh-and-logout
+    uris:
+      - /users/refresh
+      - /users/logout
+    plugins:
+      limit-count:
+        count: 30
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        rejected_msg: "Too many attempts, try again later"
+    upstream:
+      service_name: AUTHENTICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
   - id: authentication-service
     uri: /users/*
     plugin_config_id: logged-in
     upstream:
       service_name: AUTHENTICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # More specific than the Group Service route for group history and activity messages.
+  - id: chat-history
+    uris:
+      - /groups/*/messages
+      - /groups/*/activity
+    priority: 10
+    plugin_config_id: logged-in
+    upstream:
+      service_name: CHAT-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # Latest message previews for the chat sidebar.
+  - id: chat-summaries
+    uri: /chat/summaries
+    priority: 10
+    plugin_config_id: logged-in
+    upstream:
+      service_name: CHAT-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # The browser sends its bearer token in the STOMP CONNECT frame, after HTTP upgrade.
+  # Chat Service authenticates CONNECT and checks each group subscription.
+  - id: chat-websocket
+    uri: /chat/ws
+    enable_websocket: true
+    upstream:
+      service_name: CHAT-SERVICE
       discovery_type: eureka
       type: roundrobin
 
@@ -91,11 +142,30 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
+  # Live updates (new notifications, call signals) over a WebSocket.
+  - id: notification-websocket
+    uri: /notification/ws
+    enable_websocket: true
+    plugins:
+      limit-count:
+        count: 30
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        rejected_msg: "Too many connection attempts, try again later"
+    upstream:
+      service_name: NOTIFICATION-SERVICE
+      discovery_type: eureka
+      type: roundrobin
+
+  # Event Service routes
   - id: event-service
     uris:
       - /events
       - /events/*
       - /groups/*/events
+    priority: 10
     plugin_config_id: logged-in
     upstream:
       service_name: EVENT-SERVICE
@@ -126,5 +196,25 @@ routes:
       type: roundrobin
       nodes:
         "media-service:8085": 1
+
+  # location-service does not register with Eureka either. "/api/locations/*" covers live sharing
+  # (/api/locations/live/...) and pins (/api/locations/pins/...). No rewrite: the path reaches the service unchanged.
+  - id: location-service
+    uris:
+      - /api/locations
+      - /api/locations/*
+    plugin_config_id: logged-in
+    upstream:
+      type: roundrobin
+      nodes:
+        "location-service:8087": 1
+
+  - id: call-service
+    uri: /calls/*
+    plugin_config_id: logged-in
+    upstream:
+      type: roundrobin
+      nodes:
+        "call-service:8088": 1
 
 #END

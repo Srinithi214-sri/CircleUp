@@ -233,6 +233,7 @@
 
 .exp-card--mine .exp-button-outline:hover {
   background: color-mix(in srgb, var(--paper) 12%, transparent);
+  color: var(--paper);
 }
 
 .exp-card--mine :focus-visible {

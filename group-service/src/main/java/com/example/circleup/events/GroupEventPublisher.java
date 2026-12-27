@@ -11,8 +11,10 @@ import org.springframework.transaction.event.TransactionalEventListener;
 //
 //The messages are a contract between services, like a .proto file. Change them carefully.
 //  stream:  circleup:group-events
-//  fields:  type    = GROUP_DELETED
-//           groupId = the group's id
+//  fields:  type    = GROUP_DELETED    groupId = the group's id
+//           type    = MEMBER_REMOVED   groupId = the group's id, userId = who left or was removed,
+//                                    name = their name, removedBy = who removed them ("" if they left)
+//           type    = MEMBER_ADDED     groupId = the group's id, userId = who joined, name = their name
 @Component
 public class GroupEventPublisher {
 
@@ -28,5 +30,28 @@ public class GroupEventPublisher {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void groupDeleted(GroupDeletedEvent event) {
         eventBus.publish(STREAM, Map.of("type", "GROUP_DELETED", "groupId", event.groupId().toString()));
+    }
+
+    //Also only once the removal is saved: notification-service then stops that user's live updates
+    //for the group and tells their open pages, which take the group off their list.
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void memberRemoved(MemberRemovedEvent event) {
+        eventBus.publish(STREAM, Map.of("type", "MEMBER_REMOVED",
+                "groupId", event.groupId().toString(),
+                "userId", event.userId().toString(),
+                "name", orEmpty(event.name()),
+                "removedBy", orEmpty(event.removedBy())));
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void memberAdded(MemberAddedEvent event) {
+        eventBus.publish(STREAM, Map.of("type", "MEMBER_ADDED",
+                "groupId", event.groupId().toString(),
+                "userId", event.userId().toString(),
+                "name", orEmpty(event.name())));
+    }
+
+    private static String orEmpty(String text) {
+        return text == null ? "" : text;
     }
 }

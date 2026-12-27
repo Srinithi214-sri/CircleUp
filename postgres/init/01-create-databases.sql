@@ -6,3 +6,4 @@ CREATE DATABASE expenses_db;
 CREATE DATABASE notify_db;
 CREATE DATABASE events_db;
 CREATE DATABASE media_db;
+CREATE DATABASE chats_db;

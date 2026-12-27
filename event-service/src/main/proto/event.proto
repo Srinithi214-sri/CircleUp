@@ -1,0 +1,46 @@
+syntax = "proto3";
+package circleup.event;
+
+option java_package = "com.example.event.grpc";
+option java_multiple_files = true;
+
+// RPCs exposed by event-service for chat-service.
+// event-service remains the single source of truth for EventRsvp votes.
+// User Bearer JWT must be forwarded in the Authorization metadata header.
+service EventPollService {
+  rpc SubmitVote (SubmitVoteRequest) returns (EventPollSummary);
+  rpc GetPollSummaries (GetPollSummariesRequest) returns (GetPollSummariesReply);
+  rpc GetEventPollDetails (GetEventPollDetailsRequest) returns (EventPollSummary);
+}
+
+message SubmitVoteRequest {
+  string event_id = 1;
+  string status = 2; // YES, NO, MAYBE
+}
+
+message GetPollSummariesRequest {
+  repeated string event_ids = 1;
+}
+
+message GetEventPollDetailsRequest {
+  string event_id = 1;
+}
+
+message EventPollSummary {
+  string event_id = 1;
+  string group_id = 2;
+  string title = 3;
+  string location = 4;
+  string start_date_time = 5;
+  string end_date_time = 6;
+  string event_status = 7;
+  int64 yes_count = 8;
+  int64 no_count = 9;
+  int64 maybe_count = 10;
+  int64 total_count = 11;
+  string my_vote = 12; // YES, NO, MAYBE, or empty string
+}
+
+message GetPollSummariesReply {
+  repeated EventPollSummary summaries = 1;
+}
