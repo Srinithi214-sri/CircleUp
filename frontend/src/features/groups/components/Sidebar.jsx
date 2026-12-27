@@ -14,6 +14,8 @@ export default function Sidebar({
   const shown = query.trim()
     ? items.filter((c) => lower(c.groupName).includes(lower(query.trim())))
     : items;
+  // With no circle open, Chats goes to the first one in the list
+  const chatId = selectedId ?? items[0]?.groupId;
   const total = circles?.totalItems ?? items.length;
 
   return (
@@ -103,7 +105,7 @@ export default function Sidebar({
 
       {/* Bottom-left quick actions: Chats and Invite (Add Expense lives inside the chat composer). */}
       <div className="side__actions">
-        <Link className="side__action" to={selectedId ? `/groups/${selectedId}` : '/dashboard'}>
+        <Link className="side__action" to={chatId ? `/groups/${chatId}` : '/dashboard'} state={{ showChat: true }}>
           <ChatIcon />
           Chats
         </Link>

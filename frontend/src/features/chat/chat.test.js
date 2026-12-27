@@ -177,6 +177,24 @@ describe('createChatSocket', () => {
     localStorage.clear();
   });
 
+  it('gets a new token before connecting when the saved one has run out', async () => {
+    const jwt = (exp) => `h.${btoa(JSON.stringify({ exp }))}.s`;
+    const fresh = jwt(Math.floor(Date.now() / 1000) + 900);
+    localStorage.setItem('circleup.token', jwt(1));
+    localStorage.setItem('circleup.refreshToken', 'refresh-1');
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ accessToken: fresh, refreshToken: 'refresh-2' }), { status: 200 });
+    try {
+      createChatSocket({ ClientImpl: FakeStompClient });
+      const client = FakeStompClient.lastInstance;
+      await client.config.beforeConnect();
+      assert.equal(client.connectHeaders.Authorization, `Bearer ${fresh}`);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('reuses one connection across group switches without duplicate subscriptions or stale leaks', () => {
     const statuses = [];
     const reconnects = [];

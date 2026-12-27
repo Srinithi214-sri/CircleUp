@@ -1,6 +1,6 @@
 // The live connection to notification-service: a WebSocket to the gateway's /notification/ws route, speaking STOMP.
 // See "Connecting from a browser" in notification-service/README.md.
-import { Client } from '@stomp/stompjs';
+import { Client, TickerStrategy } from '@stomp/stompjs';
 import { API_URL, currentToken } from '../../api.js';
 
 // http://localhost:9080 -> ws://localhost:9080/notification/ws (and https -> wss)
@@ -93,6 +93,8 @@ export function connectLive({ onUpdate, onStatus, groupTopics }) {
     brokerURL: LIVE_URL,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
+    // Browsers slow down timers in background tabs, which would make the server think we're gone
+    heartbeatStrategy: TickerStrategy.Worker,
     reconnectDelay: 5000,
   });
 
@@ -123,10 +125,11 @@ export function connectLive({ onUpdate, onStatus, groupTopics }) {
     onStatus('offline');
   };
 
-  // The token was refused at CONNECT (bad or expired): stop trying for the same reason
-  client.onStompError = () => {
+  // Only a refused token (401) means stop trying. The server also sends an error when it closes a
+  // connection it hasn't heard from (a sleeping laptop, say), and then we do want to reconnect.
+  client.onStompError = (frame) => {
     onStatus('offline');
-    client.deactivate();
+    if (parse(frame)?.status === 401) client.deactivate();
   };
 
   client.activate();

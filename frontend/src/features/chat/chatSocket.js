@@ -1,7 +1,8 @@
 // Single shared STOMP client for chat-service (/chat/ws).
 // Reused across group switches: dynamically unsubscribes the previous group before subscribing to the next.
-import { Client } from '@stomp/stompjs';
-import { API_URL } from '../../api.js';
+import { Client, TickerStrategy } from '@stomp/stompjs';
+import { API_URL, currentToken } from '../../api.js';
+import { isExpired } from '../../auth.js';
 import { getAccessToken } from '../../tokenStorage.js';
 import { normalizeId } from './chatUtils.js';
 
@@ -46,12 +47,26 @@ export function createChatSocket({
     brokerURL,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
+    // Browsers slow down timers in background tabs, which would make the server think we're gone
+    heartbeatStrategy: TickerStrategy.Worker,
     reconnectDelay: INITIAL_BACKOFF_MS,
     beforeConnect: () => {
-      const currentToken = getAccessToken() || token;
-      client.connectHeaders = currentToken ? { Authorization: `Bearer ${currentToken}` } : {};
       // Backoff grows across consecutive failed connects and resets once connected.
       client.reconnectDelay = nextBackoffMs(reconnectAttempt);
+      const useToken = (value) => {
+        client.connectHeaders = value ? { Authorization: `Bearer ${value}` } : {};
+      };
+      const saved = getAccessToken() || token;
+      if (!saved || !isExpired(saved)) {
+        useToken(saved);
+        return undefined;
+      }
+      // Run out: get a new one first, or the server refuses every attempt
+      return currentToken().then(useToken, (error) => {
+        if (error.status !== 401) return;
+        client.deactivate(); // logged out for real: stop trying
+        onStatus?.('offline');
+      });
     },
   });
 

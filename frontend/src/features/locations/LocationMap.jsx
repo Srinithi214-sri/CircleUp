@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Popup } from 'maplibre-gl';
+import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { formatTime } from './helpers.js';
 import './locations.css';
+
+// MapLibre looks for its worker next to its own code, but Vite moves that code and not the worker.
+// Without the worker the map shows only a background colour: no roads, no labels.
+setWorkerUrl(workerUrl);
 
 const MAPTILER_KEY = import.meta.env.VITE_MAPTILER_KEY;
 const STYLE_URL = `https://api.maptiler.com/maps/streets-v2/style.json?key=${encodeURIComponent(MAPTILER_KEY ?? '')}`;
