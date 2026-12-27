@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -155,6 +156,41 @@ public class MediaService {
             }
             throw e;
         }
+    }
+
+
+    /**
+     * Returns all photos belonging to an album.
+     * Only current members of the album's group can view them.
+     */
+    public List<MediaResponse> getAlbumPhotos(
+            UUID albumId,
+            UUID userId,
+            String bearerToken) {
+
+        // Verify album exists and caller is a group member
+        albumService.getAlbum(albumId, userId, bearerToken);
+
+        // Retrieve all photos belonging to this album
+        return mediaRepository
+                .findAllByAlbumIdOrderByCreatedAtDesc(albumId)
+                .stream()
+                .map(MediaResponse::from)
+                .toList();
+    }
+
+    /**
+     * The caller's own images in a group, newest first. Only current members of the group.
+     *
+     * @throws NotGroupMemberException                 the caller is not a member of the group
+     * @throws com.circleup.media_service.exception.GroupServiceUnavailableException membership could not be checked
+     */
+    public List<MediaResponse> getMyGroupPhotos(UUID groupId, UUID userId, String bearerToken) {
+        requireMember(groupId, userId, bearerToken);
+
+        return mediaRepository.findAllByGroupIdAndUploadedByOrderByCreatedAtDesc(groupId, userId).stream()
+                .map(MediaResponse::from)
+                .toList();
     }
 
     private ImageType detectType(MultipartFile file) {

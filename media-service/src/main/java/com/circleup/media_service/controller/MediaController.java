@@ -2,6 +2,7 @@ package com.circleup.media_service.controller;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.List;
 
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.ContentDisposition;
@@ -52,6 +53,32 @@ public class MediaController {
         MediaResponse created = mediaService.upload(
                 file, groupId, albumId, user.userId(), BearerTokens.from(authorization));
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+
+    /**
+     * Lists all photos belonging to an album.
+     */
+    @GetMapping("/albums/{albumId}/photos")
+    public List<MediaResponse> getAlbumPhotos(
+            @PathVariable UUID albumId,
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+
+        return mediaService.getAlbumPhotos(
+                albumId,
+                user.userId(),
+                BearerTokens.from(authorization));
+    }
+
+    /** The caller's own photos in a group, newest first. Members of the group only. */
+    @GetMapping("/groups/{groupId}/photos")
+    public List<MediaResponse> getMyGroupPhotos(
+            @PathVariable UUID groupId,
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+
+        return mediaService.getMyGroupPhotos(groupId, user.userId(), BearerTokens.from(authorization));
     }
 
     /** The original image, as a file download with its original name. */

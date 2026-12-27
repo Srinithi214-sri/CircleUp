@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { lower } from '../../groups/format.js';
 import { useLoad } from '../../groups/hooks.js';
-import { getGroupAlbums } from '../api.js';
+import { getGroupAlbums, getMyGroupPhotos } from '../api.js';
 import CreateAlbum from '../components/CreateAlbum.jsx';
 import PhotoCard from '../components/PhotoCard.jsx';
 import { Empty, LoadError, Loading } from '../components/States.jsx';
@@ -10,12 +10,11 @@ import UploadPhoto, { PHOTO_INPUT_ID } from '../components/UploadPhoto.jsx';
 import { describeMediaError } from '../errors.js';
 import { formatAlbumDate } from '../format.js';
 
-export const UPLOADS_NOTE =
-  'CircleUp can’t list earlier photos yet, so only the photos you upload during this visit are shown here.';
+export const UPLOADS_NOTE = 'Photos are saved to the circle, so they’re still here after you refresh or log in again.';
 
 // /groups/:groupId/media
 export default function GroupMediaPage() {
-  const { session, groupId, base, myId, nameFor, uploads, addUpload, removeUpload } = useOutletContext();
+  const { session, groupId, base, myId, nameFor } = useOutletContext();
   const location = useLocation();
   const navigate = useNavigate();
   const [notice, setNotice] = useState(location.state?.notice ?? '');
@@ -30,18 +29,19 @@ export default function GroupMediaPage() {
   const albums = useLoad(loadAlbums);
   const albumNames = useMemo(() => new Map((albums.data ?? []).map((a) => [a.id, a.name])), [albums.data]);
 
+  const loadPhotos = useCallback(() => getMyGroupPhotos(session.token, groupId), [session.token, groupId]);
+  const photos = useLoad(loadPhotos);
+  const reloadPhotos = photos.reload;
+
   const albumCreated = useCallback(() => {
     setNotice('Album created.');
     albums.reload();
   }, [albums]);
 
-  const photoDeleted = useCallback(
-    (mediaId) => {
-      removeUpload(mediaId);
-      setNotice('Photo deleted.');
-    },
-    [removeUpload],
-  );
+  const photoDeleted = useCallback(() => {
+    setNotice('Photo deleted.');
+    reloadPhotos();
+  }, [reloadPhotos]);
 
   return (
     <>
@@ -49,7 +49,7 @@ export default function GroupMediaPage() {
 
       <section className="media-section" aria-labelledby="media-upload-title">
         <h2 id="media-upload-title" className="media-label">Upload a photo</h2>
-        <UploadPhoto groupId={groupId} albums={albums.data ?? []} onUploaded={addUpload} />
+        <UploadPhoto groupId={groupId} albums={albums.data ?? []} onUploaded={reloadPhotos} />
       </section>
 
       <section className="media-section" aria-labelledby="media-albums-title">
@@ -92,7 +92,11 @@ export default function GroupMediaPage() {
       <section className="media-section" aria-labelledby="media-uploads-title">
         <h2 id="media-uploads-title" className="media-label">Your uploads</h2>
         <p className="media-note">{UPLOADS_NOTE}</p>
-        {uploads.length === 0 ? (
+        {photos.error ? (
+          <LoadError message={describeMediaError(photos.error, 'loadPhotos')} onRetry={reloadPhotos} />
+        ) : !photos.data ? (
+          <Loading>Loading your photos…</Loading>
+        ) : photos.data.length === 0 ? (
           <Empty
             action={
               <button
@@ -108,12 +112,12 @@ export default function GroupMediaPage() {
           </Empty>
         ) : (
           <div className="media-photos">
-            {uploads.map(({ media, albumId }) => (
+            {photos.data.map((media) => (
               <PhotoCard
                 key={media.id}
                 media={media}
                 token={session.token}
-                albumName={albumId ? albumNames.get(albumId) : null}
+                albumName={media.albumId ? albumNames.get(media.albumId) : null}
                 canDelete={lower(media.uploadedBy) === myId}
                 onDeleted={photoDeleted}
               />

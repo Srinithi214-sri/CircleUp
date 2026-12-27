@@ -84,6 +84,17 @@ export async function getAlbum(token, albumId) {
   return parse(await request(`/api/media/albums/${id(albumId)}`, { token }));
 }
 
+
+/** GET /api/media/groups/{groupId}/photos: your own saved photos in the circle, newest first. Members only. */
+export async function getMyGroupPhotos(token, groupId) {
+  return parse(await request(`/api/media/groups/${id(groupId)}/photos`, { token }));
+}
+
+/** GET /api/media/albums/{albumId}/photos: saved photos in an album. Members only. */
+export async function getAlbumPhotos(token, albumId) {
+  return parse(await request(`/api/media/albums/${id(albumId)}/photos`, { token }));
+}
+
 /** DELETE /api/media/albums/{albumId}: its creator only, while still a member. Its photos are kept. */
 export async function deleteAlbum(token, albumId) {
   await request(`/api/media/albums/${id(albumId)}`, { method: 'DELETE', token });

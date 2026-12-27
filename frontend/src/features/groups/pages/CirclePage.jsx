@@ -14,6 +14,7 @@ import MembersPanel from '../components/MembersPanel.jsx';
 import { CIRCLE_GONE, describeError } from '../errors.js';
 import { lower, memberCount, yourRoleText } from '../format.js';
 import { useLoad } from '../hooks.js';
+// import Thread from '../components/Thread.jsx';
 
 // /groups/:groupId — Primary unified Group Chat experience with Calls, Invites, and Members/Roles.
 // A fresh instance mounts per circle (key={groupId}) while reusing GroupsLayout's single shared STOMP socket.
@@ -175,6 +176,21 @@ function CirclePage({ groupId }) {
         )}
       </section>
 
+      {/* The design's composer: actions, not a text box. Chat will have its own screen. */}
+      <footer className="composer">
+        <span className="composer__label">Add to this circle</span>
+        <button type="button" className="composer__button composer__button--filled" disabled aria-describedby="composer-soon">
+          Plan an event
+          <span className="soon-tag soon-tag--light">Soon</span>
+        </button>
+        <Link className="composer__button" to={`${base}/expenses/new`}>Add an expense</Link>
+        <Link className="composer__button" to={`${base}/expenses/settle`}>Settle up</Link>
+        <Link className="composer__button" to={`${base}/media`}>
+          Shared Album
+        </Link>
+        <span id="composer-soon" className="sr-only">Events are coming soon.</span>
+      </footer>
+
       <div className="circle__chat" hidden={locationOpen}>
         <GroupChatPanel
           groupId={groupId}
@@ -184,7 +200,7 @@ function CirclePage({ groupId }) {
           connectionStatus={chatStatus}
           notifications={notifications}
         />
-      </div>
+      </div>rigin/main
 
       <MembersPanel
         open={membersOpen}

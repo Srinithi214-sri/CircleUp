@@ -27,6 +27,10 @@ const BY_ACTION = {
   },
   createAlbum: { 400: 'Enter an album name of 1 to 100 characters.', 403: NOT_MEMBER },
   loadAlbums: { 403: NOT_MEMBER },
+
+  loadPhotos: { 403: NOT_MEMBER },
+
+
   loadAlbum: {
     400: 'This album doesn’t exist. Check the link.',
     403: 'You can’t open this album because you’re not a member of its circle.',
