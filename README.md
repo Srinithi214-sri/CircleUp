@@ -124,6 +124,7 @@ gRPC is for asking another service something and waiting for the answer. For "th
 
 | Stream | Published by | Fields | Read by |
 |---|---|---|---|
+| `circleup:group-events` | Group service | `type` = `MEMBER_ADDED`, `GROUP_RENAMED` or `ROLE_CHANGED`; the fields are listed in group-service's `GroupEventPublisher` | Notification service: notifies the other members. It does this for the two types below too |
 | `circleup:group-events` | Group service | `type` = `GROUP_DELETED`, `groupId` | Notification service: deletes the group's notifications, and stops live updates for that group |
 | `circleup:group-events` | Group service | `type` = `MEMBER_REMOVED`, `groupId`, `userId` (someone left or was removed) | Notification service: stops that user's live updates for the group, and tells their open pages, which take the group off their list |
 | `circleup:realtime-events` | Any service (chat, expense, notification, ...) | `type`, `target` = `group:<id>` or `user:<id>`, `payload` (JSON) | Notification service: pushes it to the browsers over WebSocket. See [notification-service/README.md](notification-service/README.md) |

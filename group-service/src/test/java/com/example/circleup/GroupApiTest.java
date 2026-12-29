@@ -8,6 +8,8 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -19,7 +21,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
-import java.util.Map;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -226,7 +229,40 @@ class GroupApiTest extends IntegrationTest {
 		mockMvc.perform(as(member, delete("/groups/" + id))).andExpect(status().isNoContent());
 		mockMvc.perform(as(member, get("/groups/" + id))).andExpect(status().isNotFound());
 		//The other services are told
-		verify(eventBus).publish(eq(GroupEventPublisher.STREAM), eq(Map.of("type", "GROUP_DELETED", "groupId", id)));
+		verify(eventBus).publish(eq(GroupEventPublisher.STREAM), 
+				argThat(event -> "GROUP_DELETED".equals(event.get("type")) && id.equals(event.get("groupId"))
+						&& "Hikers".equals(event.get("groupName")) && member.toString().equals(event.get("actorId"))
+						&& Set.of(event.get("members").split(",")).equals(Set.of(owner.toString(), member.toString()))));
+	}
+
+	@Test
+	void tellsTheOtherServicesAboutNamesAndRoles() throws Exception {
+		String id = createGroup("Hikers");
+		join(member, inviteCode(owner, id)).andExpect(status().isOk());
+		clearInvocations(eventBus);
+
+		//Not changes: the same name, only a description, and the role they already have
+		for (String body : List.of("{\"groupName\":\" Hikers \"}", "{\"groupDescription\":\"Hills\"}")) {
+			mockMvc.perform(as(owner, patch("/groups/" + id)).contentType(JSON).content(body)).andExpect(status().isOk());
+		}
+		changeRole(owner, id, member, "MEMBER").andExpect(status().isOk());
+		verifyNoInteractions(eventBus);
+
+		mockMvc.perform(as(owner, patch("/groups/" + id)).contentType(JSON).content("{\"groupName\":\"Climbers\"}"))
+				.andExpect(status().isOk());
+		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+				argThat(event -> "GROUP_RENAMED".equals(event.get("type")) && "Hikers".equals(event.get("oldName"))
+						&& "Climbers".equals(event.get("groupName")) && nameOf(owner).equals(event.get("actorName"))));
+
+		changeRole(owner, id, member, "ADMIN").andExpect(status().isOk());
+		mockMvc.perform(as(owner, patch("/groups/" + id + "/owner")).contentType(JSON)
+				.content("{\"newOwnerId\":\"" + member + "\"}")).andExpect(status().isOk());
+		for (String role : List.of("ADMIN", "OWNER")) {
+			verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+					argThat(event -> "ROLE_CHANGED".equals(event.get("type")) && role.equals(event.get("role"))
+							&& member.toString().equals(event.get("userId"))
+							&& owner.toString().equals(event.get("actorId"))));
+		}
 	}
 
 	@Test

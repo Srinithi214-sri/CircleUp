@@ -117,6 +117,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notify_db
       SPRING_GRPC_CLIENT_CHANNEL_GROUPS_TARGET: static://group-service:9090
       SPRING_DATA_REDIS_HOST: valkey
+      # Optional: pop-ups when CircleUp is closed
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@circleup.example}
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/

@@ -1409,6 +1409,54 @@
   font-weight: 700;
 }
 
+.notes__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.note-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 8px 0;
+}
+
+.note-settings__group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.note-settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 8px;
+  border-bottom: 1.5px solid var(--line);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.note-settings__row input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+}
+
+.note-settings__hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .notes__offline {
   margin-top: 14px;
   color: var(--muted);

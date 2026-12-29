@@ -32,6 +32,9 @@ public class WebSocketSessionRegistry {
     private final ConcurrentHashMap<String, Set<String>> sessionsByGroupUser = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Set<String>> sessionsByGroup = new ConcurrentHashMap<>();
 
+    /** Connected, but the tab is in the background. Anything not in here counts as on screen. */
+    private final Set<String> hiddenSessionIds = ConcurrentHashMap.newKeySet();
+
     public void registerSession(WebSocketSession session) {
         if (session != null && session.getId() != null) {
             sessionsById.put(session.getId(), session);
@@ -109,7 +112,16 @@ public class WebSocketSessionRegistry {
         return groupId;
     }
 
-    /** Returns the userIds currently subscribed to /topic/groups/{groupId}. */
+    /** Whether the session's tab is on screen. Ignored for a session that is already gone. */
+    public void setVisible(String sessionId, boolean visible) {
+        if (visible) {
+            hiddenSessionIds.remove(sessionId);
+        } else if (sessionsById.containsKey(sessionId)) {
+            hiddenSessionIds.add(sessionId);
+        }
+    }
+
+    /** Returns the userIds with /topic/groups/{groupId} open in at least one tab that is on screen. */
     public Set<UUID> activeUserIdsInGroup(UUID groupId) {
         if (groupId == null) {
             return Set.of();
@@ -121,7 +133,7 @@ public class WebSocketSessionRegistry {
         Set<UUID> users = new HashSet<>();
         for (String sessionId : Set.copyOf(sessionIds)) {
             UUID userId = userBySessionId.get(sessionId);
-            if (userId != null) {
+            if (userId != null && !hiddenSessionIds.contains(sessionId)) {
                 users.add(userId);
             }
         }
@@ -133,6 +145,7 @@ public class WebSocketSessionRegistry {
             return;
         }
         sessionsById.remove(sessionId);
+        hiddenSessionIds.remove(sessionId);
         subscriptionsBySessionId.remove(sessionId);
         UUID userId = userBySessionId.remove(sessionId);
         Set<UUID> groups = groupsBySessionId.remove(sessionId);

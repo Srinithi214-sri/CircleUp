@@ -1,5 +1,6 @@
 // Talks to the APISIX gateway. Every service sits behind it, so this is the only address the app needs.
 import { clearToken, getAccessToken, getRefreshToken, isExpired, isJwtShaped, saveTokens } from './auth.js';
+import { unsubscribeFromPush } from './features/notifications/push.js';
 
 export const API_URL = (import.meta.env?.VITE_API_URL ?? 'http://localhost:9080').replace(/\/$/, '');
 
@@ -216,6 +217,9 @@ export async function login(email, password) {
 export async function logout() {
   const refreshToken = getRefreshToken();
   clearToken();
+  // No pop-ups for the next person who uses this browser. The server notices by itself and forgets it.
+  // Not awaited: the browser's push server may be slow, and the refresh token must be cancelled anyway.
+  unsubscribeFromPush().catch(() => {});
   if (!refreshToken) return;
   try {
     await send('/users/logout', { method: 'POST', body: { refreshToken } });

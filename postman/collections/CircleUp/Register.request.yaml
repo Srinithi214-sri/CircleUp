@@ -1,0 +1,35 @@
+$kind: http-request
+url: "{{baseUrl}}/users/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "fullName": "Postman Tester",
+      "email": "{{email}}",
+      "password": "{{password}}",
+      "dateOfBirth": "2000-01-01",
+      "region": "India"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      // A new email each run, so registering never clashes with an earlier run
+      pm.collectionVariables.set('email', `postman.${Date.now()}@example.com`);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+
+      pm.test('Returns the new user', () => {
+        const user = pm.response.json();
+        pm.expect(user.email).to.eql(pm.collectionVariables.get('email'));
+        pm.expect(user).to.not.have.property('password');
+        pm.collectionVariables.set('userId', user.id);
+      });
+    language: text/javascript
+order: 1000

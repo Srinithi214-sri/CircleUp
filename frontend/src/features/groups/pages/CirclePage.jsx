@@ -233,6 +233,7 @@ function CirclePage({ groupId }) {
         onEdit={() => setEditOpen(true)}
         onChanged={changed}
         onLeft={left}
+        notifications={notifications}
       />
       <EditCircleDialog
         open={editOpen}

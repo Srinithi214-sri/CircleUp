@@ -37,7 +37,7 @@ public class Notification {
     @Column(nullable = false, updatable = false)
     private UUID groupId;
 
-    //EVENT or EXPENSE, see notification.proto
+    //EVENT, EXPENSE, PAYMENT or CHAT (see notification.proto), or GROUP (see GroupChangeNotifier)
     @Column(nullable = false, updatable = false, length = 50)
     private String type;
 

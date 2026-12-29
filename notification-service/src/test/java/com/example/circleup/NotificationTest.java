@@ -7,8 +7,10 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -19,7 +21,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -31,6 +35,7 @@ import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
 import com.example.circleup.grpc.PaymentCompletedRequest;
 import com.example.circleup.grpc.SendNotificationRequest;
+import com.example.circleup.service.NotificationService;
 import com.jayway.jsonpath.JsonPath;
 
 import io.grpc.ManagedChannel;
@@ -53,6 +58,9 @@ class NotificationTest extends IntegrationTest {
 
 	@LocalGrpcServerPort
 	private int grpcPort;
+
+	@Autowired
+	private NotificationService notificationService;
 
 	private ManagedChannel channel;
 
@@ -142,6 +150,74 @@ class NotificationTest extends IntegrationTest {
 
 		mockMvc.perform(as(ravi, get("/notifications"))).andExpect(jsonPath("$[0].read").value(true));
 		mockMvc.perform(as(meera, get("/notifications"))).andExpect(jsonPath("$[0].read").value(false));
+	}
+
+	@Test
+	void marksAllOfYourOwnAsRead() throws Exception {
+		stub(token(asha)).sendNotification(valid().build());
+		stub(token(asha)).sendNotification(valid().build());
+
+		mockMvc.perform(as(ravi, patch("/notifications/read"))).andExpect(status().isNoContent());
+
+		mockMvc.perform(as(ravi, get("/notifications")))
+				.andExpect(jsonPath("$[0].read").value(true))
+				.andExpect(jsonPath("$[1].read").value(true));
+		mockMvc.perform(as(meera, get("/notifications"))).andExpect(jsonPath("$[0].read").value(false));
+	}
+
+	@Test
+	void aTypeSomeoneTurnedOffIsNotSavedForThem() throws Exception {
+		mockMvc.perform(as(ravi, get("/notifications/preferences")))
+				.andExpect(jsonPath("$.disabledTypes").isEmpty())
+				.andExpect(jsonPath("$.mutedGroupIds").isEmpty());
+		mockMvc.perform(disableTypes(ravi, "\"EXPENSE\", \"CHAT\"")).andExpect(status().isOk());
+
+		assertThat(stub(token(asha)).sendNotification(valid().build()).getNotifiedCount()).isEqualTo(1);
+		expectCount(ravi, 0);
+		expectCount(meera, 1);
+
+		//Other types still arrive, and turning it back on works
+		stub(token(asha)).sendNotification(valid().setType(NotificationType.EVENT).build());
+		expectCount(ravi, 1);
+		mockMvc.perform(disableTypes(ravi, "\"CHAT\""))
+				.andExpect(jsonPath("$.disabledTypes.length()").value(1))
+				.andExpect(jsonPath("$.disabledTypes[0]").value("CHAT"));
+		stub(token(asha)).sendNotification(valid().build());
+		expectCount(ravi, 2);
+	}
+
+	@Test
+	void rejectsAnUnknownType() throws Exception {
+		mockMvc.perform(disableTypes(ravi, "\"LUNCH\"")).andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void aMutedGroupStillFillsTheListUntilUnmutedOrDeleted() throws Exception {
+		String mute = "/notifications/preferences/muted-groups/" + groupId;
+		mockMvc.perform(as(ravi, put(mute))).andExpect(status().isNoContent());
+		mockMvc.perform(as(ravi, put(mute))).andExpect(status().isNoContent());
+
+		stub(token(asha)).sendNotification(valid().build());
+		expectCount(ravi, 1);
+		expectMuted(ravi, 1);
+		expectMuted(meera, 0);
+
+		mockMvc.perform(as(ravi, delete(mute))).andExpect(status().isNoContent());
+		expectMuted(ravi, 0);
+
+		mockMvc.perform(as(ravi, put(mute)));
+		notificationService.deleteForGroup(UUID.fromString(groupId));
+		expectMuted(ravi, 0);
+	}
+
+	private MockHttpServletRequestBuilder disableTypes(UUID user, String types) throws Exception {
+		return as(user, put("/notifications/preferences/disabled-types"))
+				.contentType(MediaType.APPLICATION_JSON).content("{\"disabledTypes\": [" + types + "]}");
+	}
+
+	private void expectMuted(UUID user, int count) throws Exception {
+		mockMvc.perform(as(user, get("/notifications/preferences")))
+				.andExpect(jsonPath("$.mutedGroupIds.length()").value(count));
 	}
 
 	@Test

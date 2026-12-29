@@ -195,6 +195,33 @@ describe('createChatSocket', () => {
     }
   });
 
+  it('tells the server when the tab is hidden or back, and again after reconnecting', () => {
+    const page = new EventTarget();
+    page.visibilityState = 'visible';
+    const show = (state) => {
+      page.visibilityState = state;
+      page.dispatchEvent(new Event('visibilitychange'));
+    };
+    const socket = createChatSocket({ token: 'jwt-1', ClientImpl: FakeStompClient, page });
+    const client = FakeStompClient.lastInstance;
+    const sent = () => client.published.splice(0).map((f) => [f.destination, JSON.parse(f.body).visible]);
+
+    show('hidden'); // not connected yet: nothing to send
+    assert.deepEqual(sent(), []);
+    client.onConnect();
+    assert.deepEqual(sent(), [['/app/presence', false]]);
+    show('visible');
+    assert.deepEqual(sent(), [['/app/presence', true]]);
+
+    client.onWebSocketClose();
+    client.onConnect();
+    assert.deepEqual(sent(), []); // on screen is what the server assumes
+
+    socket.disconnect();
+    show('hidden');
+    assert.deepEqual(sent(), []);
+  });
+
   it('reuses one connection across group switches without duplicate subscriptions or stale leaks', () => {
     const statuses = [];
     const reconnects = [];

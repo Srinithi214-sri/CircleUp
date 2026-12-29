@@ -14,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.circleup.dto.NotificationResponse;
 import com.example.circleup.exception.NotificationNotFoundException;
 import com.example.circleup.model.Notification;
+import com.example.circleup.push.WebPushService;
 import com.example.circleup.realtime.delivery.RealtimeEventPublisher;
+import com.example.circleup.repository.NotificationPreferencesRepository;
 import com.example.circleup.repository.NotificationRepository;
 
 @Service
@@ -24,17 +26,23 @@ public class NotificationService {
     public static final String LIVE_UPDATE_TYPE = "NOTIFICATION_CREATED";
 
     private final NotificationRepository notificationRepository;
+    private final NotificationPreferencesRepository preferencesRepository;
     private final GroupClient groupClient;
     private final RealtimeEventPublisher realtimeEvents;
+    private final WebPushService webPush;
 
-    public NotificationService(NotificationRepository notificationRepository, GroupClient groupClient,
-            RealtimeEventPublisher realtimeEvents) {
+    public NotificationService(NotificationRepository notificationRepository,
+            NotificationPreferencesRepository preferencesRepository, GroupClient groupClient,
+            RealtimeEventPublisher realtimeEvents, WebPushService webPush) {
         this.notificationRepository = notificationRepository;
+        this.preferencesRepository = preferencesRepository;
         this.groupClient = groupClient;
         this.realtimeEvents = realtimeEvents;
+        this.webPush = webPush;
     }
 
-    //Saves a notification for every member of the group except the sender. Returns how many were saved.
+    //Saves a notification for every member of the group except the sender, and anyone who turned this type
+    //off (see NotificationPreferences). Returns how many were saved.
     //Not @Transactional: a database connection should not be held while waiting for group-service.
     //saveAll() has its own transaction, so either all of them are saved or none.
     public int notifyGroup(UUID groupId, UUID senderId, String type, String message, UUID referenceId) {
@@ -57,17 +65,29 @@ public class NotificationService {
             throw new AccessDeniedException("Only members can notify the group");
         }
 
+        return notifyUsers(members, groupId, senderId, type, referenceId, messageFor);
+    }
+
+    //Same as notifyEach, but does not ask group-service who is in the group: the caller already knows
+    public int notifyUsers(Set<UUID> users, UUID groupId, UUID senderId, String type, UUID referenceId,
+            Function<UUID, String> messageFor) {
+        if (users.isEmpty()) {
+            return 0;
+        }
+        Set<UUID> turnedOff = preferencesRepository.findUsersWithTypeDisabled(type, users);
+
         Instant now = Instant.now();
-        List<Notification> notifications = members.stream()
-                .filter(memberId -> !memberId.equals(senderId))
-                .filter(memberId -> messageFor.apply(memberId) != null)
-                .map(memberId -> {
+        List<Notification> notifications = users.stream()
+                .filter(userId -> !userId.equals(senderId))
+                .filter(userId -> !turnedOff.contains(userId))
+                .filter(userId -> messageFor.apply(userId) != null)
+                .map(userId -> {
                     Notification notification = new Notification();
-                    notification.setRecipientId(memberId);
+                    notification.setRecipientId(userId);
                     notification.setSenderId(senderId);
                     notification.setGroupId(groupId);
                     notification.setType(type);
-                    notification.setMessage(messageFor.apply(memberId));
+                    notification.setMessage(messageFor.apply(userId));
                     notification.setReferenceId(referenceId);
                     notification.setCreatedAt(now);
                     return notification;
@@ -81,6 +101,7 @@ public class NotificationService {
             realtimeEvents.publishToUser(notification.getRecipientId(), LIVE_UPDATE_TYPE,
                     NotificationResponse.from(notification));
         }
+        webPush.sendLater(saved);
         return saved.size();
     }
 
@@ -98,9 +119,15 @@ public class NotificationService {
         return notification;
     }
 
-    //The group was deleted in group-service, so its notifications point at nothing any more
+    @Transactional
+    public void markAllAsRead(UUID userId) {
+        notificationRepository.markAllAsRead(userId);
+    }
+
+    //The group was deleted in group-service, so its notifications (and mutes) point at nothing any more
     @Transactional
     public int deleteForGroup(UUID groupId) {
+        preferencesRepository.deleteMutesOfGroup(groupId);
         return notificationRepository.deleteByGroupId(groupId);
     }
 }

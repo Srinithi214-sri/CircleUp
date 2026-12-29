@@ -83,6 +83,18 @@ class GroupSubscriptionAuthorizationInterceptorTest {
                 org.mockito.ArgumentMatchers.any());
     }
 
+    @Test
+    void onlyAnAuthenticatedUserMaySendPresence() {
+        GroupSubscriptionAuthorizationInterceptor interceptor =
+                new GroupSubscriptionAuthorizationInterceptor(groupAccessService);
+
+        interceptor.preSend(frame(StompCommand.SEND, "/app/presence",
+                new AuthenticatedUser(UUID.randomUUID(), "token")), channel);
+        assertThatThrownBy(() -> interceptor.preSend(
+                frame(StompCommand.SEND, "/app/presence", null), channel))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
     private static Message<byte[]> frame(StompCommand command, String destination, AuthenticatedUser user) {
         StompHeaderAccessor accessor = StompHeaderAccessor.create(command);
         accessor.setDestination(destination);
