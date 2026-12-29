@@ -1,6 +1,8 @@
 package com.example.chat.websocket;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.UUID;
 
@@ -9,6 +11,7 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 import org.springframework.web.socket.messaging.SessionUnsubscribeEvent;
 
@@ -44,6 +47,28 @@ class WebSocketSessionRegistryPresenceTest {
         listener.onUnsubscribe(new SessionUnsubscribeEvent(
                 this, MessageBuilder.createMessage(new byte[0], unsub2.getMessageHeaders())));
         assertThat(registry.activeUserIdsInGroup(groupA)).isEmpty();
+    }
+
+    @Test
+    void aHiddenTabDoesNotCountAsReading() {
+        UUID group = UUID.randomUUID();
+        UUID alice = UUID.randomUUID();
+        WebSocketSessionRegistry registry = new WebSocketSessionRegistry();
+        for (String id : new String[] {"tab-1", "tab-2"}) {
+            WebSocketSession session = mock(WebSocketSession.class);
+            when(session.getId()).thenReturn(id);
+            registry.registerSession(session);
+            registry.registerSubscription(id, "sub", group, alice);
+        }
+
+        registry.setVisible("tab-1", false);
+        assertThat(registry.activeUserIdsInGroup(group)).containsExactly(alice); // still on screen in tab 2
+
+        registry.setVisible("tab-2", false);
+        assertThat(registry.activeUserIdsInGroup(group)).isEmpty();
+
+        registry.setVisible("tab-1", true);
+        assertThat(registry.activeUserIdsInGroup(group)).containsExactly(alice);
     }
 
     @Test

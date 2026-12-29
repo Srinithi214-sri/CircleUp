@@ -22,6 +22,7 @@ export function nextBackoffMs(attempt) {
  * - token: initial access token fallback if storage is empty (e.g. tests)
  * - brokerURL: WebSocket URL (defaults to APISIX /chat/ws)
  * - ClientImpl: injectable STOMP Client constructor for tests
+ * - page: the document whose visibility is reported to the server (tests pass a fake)
  * - onStatus(status): "connecting" | "connected" | "reconnecting" | "offline" | "error"
  * - onReconnect(groupId): called when reconnected while a group is selected so UI catches up missed messages
  * - onError(message): called for server STOMP errors
@@ -30,6 +31,7 @@ export function createChatSocket({
   token,
   brokerURL = CHAT_WS_URL,
   ClientImpl = Client,
+  page = globalThis.document,
   onStatus,
   onReconnect,
   onError,
@@ -97,6 +99,16 @@ export function createChatSocket({
     });
   }
 
+  // While this tab is hidden we aren't reading, so the server should notify us of messages in the open circle too
+  function reportVisibility() {
+    if (!connected || disposed) return;
+    client.publish({
+      destination: '/app/presence',
+      body: JSON.stringify({ visible: page.visibilityState !== 'hidden' }),
+    });
+  }
+  page?.addEventListener('visibilitychange', reportVisibility);
+
   client.onConnect = () => {
     if (disposed) return;
     const reconnected = hasConnectedOnce;
@@ -105,6 +117,8 @@ export function createChatSocket({
     reconnectAttempt = 0;
     client.reconnectDelay = INITIAL_BACKOFF_MS;
     onStatus?.('connected');
+    // The server takes a new connection to be on screen
+    if (page?.visibilityState === 'hidden') reportVisibility();
 
     if (errorSub) {
       try {
@@ -220,6 +234,7 @@ export function createChatSocket({
       if (disposed) return;
       disposed = true;
       connected = false;
+      page?.removeEventListener('visibilitychange', reportVisibility);
       clearGroupSubscriptions();
       if (errorSub) {
         try {

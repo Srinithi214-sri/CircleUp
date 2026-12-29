@@ -1,0 +1,17 @@
+$kind: collection
+description: "Basic API checks through the gateway. Run the whole collection in order: each request uses values saved by the ones before it."
+variables:
+  baseUrl: http://localhost:9080
+  password: Postman123!
+  email: ""
+  token: ""
+  userId: ""
+  groupId: ""
+  eventStart: ""
+  eventEnd: ""
+auth:
+  - id: 9333d6ba-b95c-49b3-8df6-a4a078ff5ef1
+    type: bearer
+    name: bearer auth
+    credentials:
+      token: "{{token}}"

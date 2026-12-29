@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
 import Dialog from '../groups/components/Dialog.jsx';
 import { describeError } from '../groups/errors.js';
 import { lower } from '../groups/format.js';
+import { useAction } from '../groups/hooks.js';
+import NotificationSettings from './NotificationSettings.jsx';
 
 const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 
@@ -18,7 +21,7 @@ export function timeAgo(iso, now = Date.now()) {
 }
 
 // Where a notification takes you: group chat for chat/event notifications, the expense itself,
-// or the circle's payment history for a payment.
+// or the circle's payment history for a payment. Keep public/sw.js the same.
 function linkFor(notification) {
   const circle = `/groups/${notification.groupId}`;
   if (notification.type === 'EXPENSE' && notification.referenceId) {
@@ -31,18 +34,44 @@ function linkFor(notification) {
 }
 
 // The bell's panel: slides in from the right like the members panel. Opening one marks it as read.
-export default function NotificationsPanel({ open, onClose, notifications, circles }) {
-  const { items, error, status, unread, reload, markRead } = notifications;
+export default function NotificationsPanel({ open, onClose, token, notifications, circles }) {
+  const { items, error, status, unread, reload, markRead, markAllRead, isMuted } = notifications;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const readAll = useAction();
   const names = new Map((circles?.items ?? []).map((c) => [lower(c.groupId), c.groupName]));
 
   return (
     <Dialog
       open={open}
-      onClose={onClose}
-      title={unread > 0 ? `Notifications · ${unread} new` : 'Notifications'}
+      onClose={() => {
+        setSettingsOpen(false);
+        onClose();
+      }}
+      title={settingsOpen ? 'Notification settings' : unread > 0 ? `Notifications · ${unread} new` : 'Notifications'}
       variant="sheet"
     >
-      {error ? (
+      <div className="notes__toolbar">
+        {!settingsOpen && items?.some((n) => !n.read) && (
+          <button
+            type="button"
+            className="pill-button pill-button--outline"
+            disabled={readAll.busy}
+            onClick={() => readAll.run(markAllRead)}
+          >
+            Mark all as read
+          </button>
+        )}
+        <button type="button" className="pill-button pill-button--outline" onClick={() => setSettingsOpen((o) => !o)}>
+          {settingsOpen ? 'Back to notifications' : 'Settings'}
+        </button>
+      </div>
+      {!settingsOpen && readAll.error && (
+        <p className="banner banner--error" role="alert">{describeError(readAll.error)}</p>
+      )}
+
+      {settingsOpen ? (
+        <NotificationSettings token={token} notifications={notifications} circles={circles} />
+      ) : error ? (
         <div className="notes__state" role="alert">
           <p>{describeError(error)}</p>
           <button type="button" className="pill-button" onClick={reload}>Try again</button>
@@ -52,7 +81,7 @@ export default function NotificationsPanel({ open, onClose, notifications, circl
       ) : items.length === 0 ? (
         <div className="notes__state">
           <p className="notes__empty-title">No notifications yet</p>
-          <p>When someone adds an expense you're part of, or a payment to or from you is marked as paid, it shows up here.</p>
+          <p>New messages, events, expenses, payments and changes to your circles show up here.</p>
         </div>
       ) : (
         <ul className="notes">
@@ -60,7 +89,7 @@ export default function NotificationsPanel({ open, onClose, notifications, circl
             <li key={n.id}>
               <Link
                 className={`note${n.read ? '' : ' note--unread'}`}
-                to={linkFor(n)}
+                to={n.type === 'GROUP' && circles && !names.has(lower(n.groupId)) ? '/dashboard' : linkFor(n)}
                 onClick={() => {
                   markRead(n);
                   onClose();
@@ -73,7 +102,7 @@ export default function NotificationsPanel({ open, onClose, notifications, circl
                     {n.message}
                   </span>
                   <span className="note__meta">
-                    {names.get(lower(n.groupId)) ?? 'A circle you left'} · {timeAgo(n.createdAt)}
+                    {names.get(lower(n.groupId)) ?? 'A circle you’re no longer in'}{isMuted(n.groupId) && ' (muted)'} · {timeAgo(n.createdAt)}
                   </span>
                 </span>
               </Link>
@@ -82,7 +111,7 @@ export default function NotificationsPanel({ open, onClose, notifications, circl
         </ul>
       )}
 
-      {status === 'offline' && items && (
+      {status === 'offline' && items && !settingsOpen && (
         <p className="notes__offline" role="status">
           Live updates are paused while we reconnect. Anything new still shows up here.
         </p>

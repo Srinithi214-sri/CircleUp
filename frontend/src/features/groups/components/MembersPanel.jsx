@@ -26,9 +26,11 @@ const ACTION_LABELS = {
   leave: 'Leave',
 };
 
-export default function MembersPanel({ open, onClose, token, circle, myId, myRole, onEdit, onChanged, onLeft }) {
+export default function MembersPanel({ open, onClose, token, circle, myId, myRole, onEdit, onChanged, onLeft, notifications }) {
   const [confirm, setConfirm] = useState(null); // { type, member }
   const roleAction = useAction();
+  const muteAction = useAction();
+  const muted = notifications.isMuted(circle.groupId);
   const confirmAction = useAction();
 
   async function changeMemberRole(member, role) {
@@ -160,6 +162,23 @@ export default function MembersPanel({ open, onClose, token, circle, myId, myRol
             );
           })}
         </ul>
+
+        {notifications.preferences && (
+          <section className="members__settings" aria-labelledby="circle-notifications">
+            <h3 id="circle-notifications" className="members__settings-title">Notifications</h3>
+            <button
+              type="button"
+              className="pill-button pill-button--outline"
+              disabled={muteAction.busy}
+              onClick={() => muteAction.run(() => notifications.setMuted(circle.groupId, !muted))}
+            >
+              {muted ? 'Unmute this circle' : 'Mute this circle'}
+            </button>
+            {muteAction.error && (
+              <p className="banner banner--error" role="alert">{describeError(muteAction.error)}</p>
+            )}
+          </section>
+        )}
 
         {canEdit && (
           <section className="members__settings" aria-labelledby="circle-settings">

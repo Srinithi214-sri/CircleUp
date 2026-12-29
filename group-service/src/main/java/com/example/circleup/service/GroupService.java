@@ -16,9 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.circleup.dto.GroupCreateRequest;
 import com.example.circleup.dto.GroupSummary;
 import com.example.circleup.dto.GroupUpdateRequest;
+import com.example.circleup.events.GroupChange;
 import com.example.circleup.events.GroupDeletedEvent;
+import com.example.circleup.events.GroupRenamedEvent;
 import com.example.circleup.events.MemberAddedEvent;
 import com.example.circleup.events.MemberRemovedEvent;
+import com.example.circleup.events.RoleChangedEvent;
 import com.example.circleup.exception.AlreadyGroupMemberException;
 import com.example.circleup.exception.GroupFullException;
 import com.example.circleup.exception.GroupNotFoundException;
@@ -95,7 +98,11 @@ public class GroupService {
     public Groups updateGroup(UUID groupId, UUID requesterId, GroupUpdateRequest request) {
         Groups group = findGroupForRole(groupId, requesterId, GroupRole.ADMIN, "edit the group");
         if (request.getGroupName() != null) {
+            String oldName = group.getGroupName();
             group.setGroupName(request.getGroupName().trim());
+            if (!oldName.equals(group.getGroupName())) {
+                events.publishEvent(new GroupRenamedEvent(changeBy(group, requesterId), oldName));
+            }
         }
         if (request.getGroupDescription() != null) {
             group.setGroupDescription(blankToNull(request.getGroupDescription()));
@@ -107,10 +114,11 @@ public class GroupService {
     @Transactional
     public void deleteGroup(UUID groupId, UUID requesterId) {
         Groups group = findGroupForRole(groupId, requesterId, GroupRole.OWNER, "delete the group");
+        GroupChange change = changeBy(group, requesterId);
         groupRepository.delete(group);
 
         //Passed on to the other services once the delete is committed (see GroupEventPublisher)
-        events.publishEvent(new GroupDeletedEvent(groupId));
+        events.publishEvent(new GroupDeletedEvent(change));
     }
 
     //Hand the group over (owner only). The new owner must already be a member.
@@ -121,8 +129,13 @@ public class GroupService {
         GroupMember newOwner = group.findMember(newOwnerId)
                 .orElseThrow(() -> new NotGroupMemberException(groupId, newOwnerId));
 
+        boolean alreadyOwner = newOwner.getRole() == GroupRole.OWNER;
         group.getOwner().setRole(GroupRole.MEMBER);
         newOwner.setRole(GroupRole.OWNER);
+        if (!alreadyOwner) {
+            events.publishEvent(new RoleChangedEvent(
+                    changeBy(group, requesterId), newOwnerId, newOwner.getDisplayName(), GroupRole.OWNER));
+        }
         return group;
     }
 
@@ -140,7 +153,11 @@ public class GroupService {
             throw new InvalidRoleChangeException("The owner's role cannot be changed: hand the group over first");
         }
 
-        member.setRole(role);
+        if (member.getRole() != role) {
+            member.setRole(role);
+            events.publishEvent(new RoleChangedEvent(
+                    changeBy(group, requesterId), memberId, member.getDisplayName(), role));
+        }
         return group;
     }
 
@@ -158,8 +175,8 @@ public class GroupService {
             throw new GroupFullException(group.getGroupId(), maxMembers);
         }
 
-        group.addMember(userId, name, GroupRole.MEMBER);
-        events.publishEvent(new MemberAddedEvent(group.getGroupId(), userId, name));
+        GroupMember joined = group.addMember(userId, name, GroupRole.MEMBER);
+        events.publishEvent(new MemberAddedEvent(GroupChange.of(group, joined)));
         return group;
     }
 
@@ -204,8 +221,12 @@ public class GroupService {
         group.getMembers().remove(member);
 
         //Passed on to the other services once the removal is committed (see GroupEventPublisher)
-        events.publishEvent(new MemberRemovedEvent(groupId, memberId, member.getDisplayName(),
-                leaving ? null : requester.getDisplayName()));
+        events.publishEvent(new MemberRemovedEvent(
+                GroupChange.of(group, requester), memberId, member.getDisplayName()));
+    }
+
+    private static GroupChange changeBy(Groups group, UUID requesterId) {
+        return GroupChange.of(group, group.findMember(requesterId).orElseThrow());
     }
 
     //Finds the group and checks that requesterId has at least the given role in it.

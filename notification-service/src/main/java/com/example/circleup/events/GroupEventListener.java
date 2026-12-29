@@ -26,10 +26,13 @@ public class GroupEventListener implements StreamListener<String, MapRecord<Stri
     private static final Logger log = LoggerFactory.getLogger(GroupEventListener.class);
 
     private final NotificationService notificationService;
+    private final GroupChangeNotifier groupChangeNotifier;
     private final StringRedisTemplate redis;
 
-    public GroupEventListener(NotificationService notificationService, StringRedisTemplate redis) {
+    public GroupEventListener(NotificationService notificationService, GroupChangeNotifier groupChangeNotifier,
+            StringRedisTemplate redis) {
         this.notificationService = notificationService;
+        this.groupChangeNotifier = groupChangeNotifier;
         this.redis = redis;
     }
 
@@ -42,7 +45,8 @@ public class GroupEventListener implements StreamListener<String, MapRecord<Stri
                 int deleted = notificationService.deleteForGroup(groupId);
                 log.info("Group {} was deleted: removed {} notifications", groupId, deleted);
             }
-            //Any other type is not for this service, so it is skipped
+            //After the delete above, or "Asha deleted Trip" would be deleted with the rest
+            groupChangeNotifier.onEvent(fields);
         } catch (IllegalArgumentException | NullPointerException e) {
             //A broken message will not get better by trying again, so it is marked as handled below
             log.error("Skipping a group event that cannot be read: {}", fields, e);

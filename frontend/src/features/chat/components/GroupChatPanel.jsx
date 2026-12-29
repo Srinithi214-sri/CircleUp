@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getEventPoll, submitRsvp } from '../../events/api.js';
 import EventPollResponsesDialog from '../../events/EventPollResponsesDialog.jsx';
 import PlanEventDialog from '../../events/PlanEventDialog.jsx';
@@ -17,6 +17,13 @@ const STATUS_LABELS = {
   offline: 'Offline',
   error: 'Connection issue',
 };
+
+function onVisibilityChange(callback) {
+  document.addEventListener('visibilitychange', callback);
+  return () => document.removeEventListener('visibilitychange', callback);
+}
+
+const isPageVisible = () => document.visibilityState !== 'hidden';
 
 function eventIdOf(msg) {
   return msg?.poll?.eventId ?? (msg?.messageType === 'EVENT_ACTIVITY' ? msg.referenceId : null);
@@ -50,14 +57,15 @@ export default function GroupChatPanel({
   const hydratedEventsRef = useRef(new Set());
   const myId = normalizeId(session.userId);
 
-  // Mark unread CHAT notifications for this group read while viewing it.
+  // Mark unread CHAT notifications for this group read while viewing it, or on coming back to this tab.
+  const pageVisible = useSyncExternalStore(onVisibilityChange, isPageVisible);
   useEffect(() => {
-    if (!groupId || !notifications?.items) return;
+    if (!pageVisible || !groupId || !notifications?.items) return;
     const toRead = unreadChatNotificationsForGroup(notifications.items, groupId);
     for (const note of toRead) {
       notifications.markRead(note);
     }
-  }, [groupId, notifications?.items, notifications?.markRead]);
+  }, [pageVisible, groupId, notifications?.items, notifications?.markRead]);
 
   // Hydrate live RSVP counts & caller's vote from Event Service for event cards missing poll state.
   useEffect(() => {

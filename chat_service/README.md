@@ -21,6 +21,7 @@ WhatsApp-like group chat microservice for CircleUp. Stores group messages and ev
 - `SUBSCRIBE /user/queue/errors`: per-user STOMP validation/error feedback.
 - `SEND /app/groups/{groupId}/chat.send`: `{ "content": "Hello!" }` (no `senderId` accepted). Saved to PostgreSQL before broadcast.
 - `SEND /app/groups/{groupId}/polls/{eventId}/vote`: `{ "vote": "YES" | "NO" | "MAYBE" }`.
+- `SEND /app/presence`: `{ "visible": false }` when the browser tab goes to the background, `true` when it is back (assumed after connecting). Members with the chat open only in hidden tabs still get messages live, and are notified too.
 - Server broadcasts either a `MessageResponse` (`TEXT` or `EVENT_POLL`) or `{ "type": "POLL_UPDATED", ... }` to `/topic/groups/{groupId}`.
 
 ### gRPC

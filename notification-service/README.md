@@ -26,8 +26,17 @@ The code keeps the two jobs apart: the notification side is in `controller`, `se
 |---|---|
 | `GET /notifications` | Your 50 newest notifications, newest first |
 | `PATCH /notifications/{id}/read` | Marks one of yours as read |
+| `PATCH /notifications/read` | Marks all of yours as read |
+| `GET /notifications/preferences` | Your settings: `{ "disabledTypes": ["CHAT"], "mutedGroupIds": ["..."] }` |
+| `PUT /notifications/preferences/disabled-types` | Which types to turn off, all at once: `{ "disabledTypes": ["CHAT"] }`. Types: `EVENT`, `EXPENSE`, `PAYMENT`, `CHAT`, `GROUP` |
+| `PUT` / `DELETE /notifications/preferences/muted-groups/{groupId}` | Mutes / unmutes a group |
+| `GET /notifications/push/public-key` | The key a browser subscribes with; `null` when pop-ups aren't set up |
+| `PUT /notifications/push/subscription` | Turns pop-ups on for one browser: the browser's `PushSubscription.toJSON()` |
+| `DELETE /notifications/push/subscription` | Turns them off: `{ "endpoint": "..." }` |
 
-Both need `Authorization: Bearer <token>`. Other services create notifications over gRPC; see [notification.proto](src/main/proto/notification.proto).
+A type you turned off is **not saved** for you at all. A muted group's notifications are still saved and pushed; the frontend leaves them out of the bell's number and doesn't show pop-ups for them.
+
+All need `Authorization: Bearer <token>`. Other services create notifications over gRPC; see [notification.proto](src/main/proto/notification.proto).
 
 | gRPC call | Who sends it | Who is notified | `type` | Message |
 |---|---|---|---|---|
@@ -35,7 +44,9 @@ Both need `Authorization: Bearer <token>`. Other services create notifications o
 | `ExpenseCreated` | expense-service, after an expense is saved | its participants, except the creator | `EXPENSE` | `New expense: Dinner (90.00)` |
 | `PaymentCompleted` | expense-service, the first time a payment is marked as paid | the payer and the receiver, except whoever marked it | `PAYMENT` | to the receiver `Ravi paid you 500.00`; to the payer `Your payment of 500.00 to Meera was marked as paid` |
 
-Only group members are notified. For `PAYMENT`, `referenceId` is the settlement's id.
+Changes to a group itself are not sent over gRPC: they come from group-service's events (see `events/GroupChangeNotifier`), have the type `GROUP`, and go to everyone in the group except whoever made the change. For example `Ravi joined Trip`, `Asha renamed Goa to Trip`, `Asha made you an admin of Trip` (only to that member) and `Asha removed you from Trip`.
+
+Only group members are notified, except for that last one and a deleted group. For `PAYMENT`, `referenceId` is the settlement's id.
 
 **Every new notification is also pushed live** to the recipient's `/user/queue/updates`, in the same shape as `GET /notifications` returns, so the frontend can add it to the list straight away:
 
@@ -45,6 +56,8 @@ Only group members are notified. For `PAYMENT`, `referenceId` is the settlement'
                "message": "New expense: Dinner (90.00)", "referenceId": "...",
                "read": false, "createdAt": "2026-12-24T10:15:00Z" } }
 ```
+
+**Pop-ups when CircleUp is closed (Web Push).** Each new notification is also sent, encrypted, to every browser where the recipient turned pop-ups on, unless they muted the group. It goes through the browser maker's push server (Google, Mozilla, Apple or Microsoft), and `frontend/public/sw.js` shows it. This needs `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env` (make them with `npx web-push generate-vapid-keys`); without them pop-ups are off and everything else works. Changing the keys means everyone has to turn pop-ups on again. Browsers require HTTPS for this, except on localhost.
 
 The notification is saved first and pushed second. If the push is lost (Valkey down, browser offline), it still shows up on the next `GET /notifications`.
 
@@ -216,9 +229,10 @@ Things to know:
 
 | `type` | Fields | What happens |
 |---|---|---|
-| `GROUP_DELETED` | `groupId` | The group's notifications are deleted. The remembered memberships for that group are forgotten, so nobody can subscribe to it again. Nothing more is sent to its topic. |
-| `MEMBER_REMOVED` | `groupId`, `userId`, `name`, `removedBy` | Published when someone leaves or is removed. That user's subscription to the group is ended, and every connection they have gets `GROUP_ACCESS_ENDED`, whether or not it was subscribed to the group. |
-| `MEMBER_ADDED`, `CALL_STARTED`, `CALL_ENDED` | `groupId`, `userId`, `name` | Nothing here. chat-service writes them as lines in the chat. Ringing comes from call-service through `circleup:realtime-events`. |
+| `GROUP_DELETED` | `groupId` | The group's notifications are deleted, and the others are told it is gone. The remembered memberships for that group are forgotten, so nobody can subscribe to it again. Nothing more is sent to its topic. |
+| `MEMBER_REMOVED` | `groupId`, `userId`, `name`, `removedBy` | Published when someone leaves or is removed. That user's subscription to the group is ended, and every connection they have gets `GROUP_ACCESS_ENDED`, whether or not it was subscribed to the group. They and the others are notified. |
+| `MEMBER_ADDED`, `GROUP_RENAMED`, `ROLE_CHANGED` | see group-service's `GroupEventPublisher` | The others are notified. |
+| `CALL_STARTED`, `CALL_ENDED` | `groupId`, `userId`, `name` | Nothing here. chat-service writes them as lines in the chat. Ringing comes from call-service through `circleup:realtime-events`. |
 
 ---
 
@@ -262,6 +276,8 @@ Tests (no Docker, Postgres, Valkey or group-service needed; they use an in-memor
 | `server.port` | `8086` | REST and the WebSocket |
 | `spring.grpc.server.port` | `9091` | gRPC from other services |
 | `DB_PASSWORD` | (required) | Password for `notify_db` |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | (empty: off) | Key pair for Web Push pop-ups |
+| `VAPID_SUBJECT` | `mailto:admin@circleup.example` | Contact address given to the push servers |
 | `JWT_PUBLIC_KEY_PATH` | (required) | The public key that checks login tokens (the same one group-service uses) |
 | `spring.data.redis.host` / `.port` | `localhost` / `6379` | Valkey |
 | `spring.grpc.client.channel.groups.target` | `static://localhost:9090` | group-service's gRPC address |
@@ -277,6 +293,7 @@ Tests (no Docker, Postgres, Valkey or group-service needed; they use an in-memor
 | `config` | Security (REST, gRPC, and letting the `/notification/ws` handshake through), the gRPC client for group-service |
 | `controller` | `GET /notifications`, mark as read, and the gRPC endpoint other services call |
 | `service` | Saves notifications for the right members, then pushes each one live |
+| `push` | Web Push: sends pop-ups to browsers, even with CircleUp closed |
 | `events` | Deletes a deleted group's notifications (reads `circleup:group-events` with a consumer group) |
 | `model`, `repository`, `dto`, `exception` | The notifications table and what the API returns |
 | `realtime` | `WebSocketConfiguration`: STOMP setup, heartbeats, destinations |

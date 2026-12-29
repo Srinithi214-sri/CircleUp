@@ -24,6 +24,7 @@ public class GroupSubscriptionAuthorizationInterceptor implements ChannelInterce
     private static final Pattern GROUP_SEND = Pattern.compile("^/app/groups/([0-9a-fA-F-]{36})/chat\\.send$");
     private static final Pattern POLL_VOTE_SEND =
             Pattern.compile("^/app/groups/([0-9a-fA-F-]{36})/polls/[0-9a-fA-F-]{36}/vote$");
+    private static final String PRESENCE_SEND = "/app/presence";
     private static final String USER_ERROR_QUEUE = "/user/queue/errors";
 
     private final GroupAccessService groupAccessService;
@@ -62,7 +63,8 @@ public class GroupSubscriptionAuthorizationInterceptor implements ChannelInterce
             }
         } else if (accessor.getCommand() == StompCommand.SEND) {
             String destination = accessor.getDestination();
-            if (!matches(GROUP_SEND, destination) && !matches(POLL_VOTE_SEND, destination)) {
+            if (!matches(GROUP_SEND, destination) && !matches(POLL_VOTE_SEND, destination)
+                    && !PRESENCE_SEND.equals(destination)) {
                 throw new AccessDeniedException("Unsupported STOMP destination");
             }
             authenticatedUser(accessor);

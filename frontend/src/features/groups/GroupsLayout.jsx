@@ -49,6 +49,7 @@ export default function GroupsLayout() {
   }, [session]);
 
   const notifications = useNotifications(session.token, {
+    onGroupChanged: reloadCircles,
     onAccessEnded: (endedGroupId) => {
       reloadCircles();
       if (lower(endedGroupId) === lower(groupId)) navigate('/dashboard', { replace: true });
@@ -129,6 +130,7 @@ export default function GroupsLayout() {
       <NotificationsPanel
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
+        token={session.token}
         notifications={notifications}
         circles={circles.data}
       />

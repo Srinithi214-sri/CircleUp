@@ -379,6 +379,7 @@ export default function ChatPage() {
       <NotificationsPanel
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
+        token={session.token}
         notifications={notifications}
         circles={circlesData}
       />

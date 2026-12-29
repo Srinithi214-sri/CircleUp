@@ -25,11 +25,13 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.circleup.dto.CreateInviteRequest;
 import com.example.circleup.dto.InviteResponse;
+import com.example.circleup.events.GroupChange;
 import com.example.circleup.events.MemberAddedEvent;
 import com.example.circleup.exception.GroupFullException;
 import com.example.circleup.exception.InviteLinkException;
 import com.example.circleup.exception.InviteNotSentException;
 import com.example.circleup.model.GroupInvite;
+import com.example.circleup.model.GroupMember;
 import com.example.circleup.model.GroupRole;
 import com.example.circleup.model.Groups;
 import com.example.circleup.model.InviteChannel;
@@ -174,8 +176,8 @@ public class InviteService {
             if (group.getMembers().size() >= maxMembers) {
                 throw new GroupFullException(group.getGroupId(), maxMembers);
             }
-            group.addMember(userId, name, GroupRole.MEMBER);
-            events.publishEvent(new MemberAddedEvent(group.getGroupId(), userId, name));
+            GroupMember joined = group.addMember(userId, name, GroupRole.MEMBER);
+            events.publishEvent(new MemberAddedEvent(GroupChange.of(group, joined)));
         }
         invite.accept(userId, now);
         return group;
