@@ -3,11 +3,15 @@ package com.circleup.media_service.service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -21,6 +25,7 @@ import com.circleup.media_service.exception.NotGroupMemberException;
 import com.circleup.media_service.exception.OperationNotPermittedException;
 import com.circleup.media_service.exception.StorageException;
 import com.circleup.media_service.model.Media;
+import com.circleup.media_service.repository.MediaFavoriteRepository;
 import com.circleup.media_service.repository.MediaRepository;
 
 import lombok.extern.slf4j.Slf4j;
@@ -73,6 +78,7 @@ public class MediaService {
 
     private final S3Client s3Client;
     private final MediaRepository mediaRepository;
+    private final MediaFavoriteRepository favoriteRepository;
     private final GroupMembershipClient groupMembershipClient;
     private final AlbumService albumService;
     private final ThumbnailService thumbnailService;
@@ -81,12 +87,14 @@ public class MediaService {
     public MediaService(
             S3Client s3Client,
             MediaRepository mediaRepository,
+            MediaFavoriteRepository favoriteRepository,
             GroupMembershipClient groupMembershipClient,
             AlbumService albumService,
             ThumbnailService thumbnailService,
             @Value("${seaweedfs.bucket}") String bucket) {
         this.s3Client = s3Client;
         this.mediaRepository = mediaRepository;
+        this.favoriteRepository = favoriteRepository;
         this.groupMembershipClient = groupMembershipClient;
         this.albumService = albumService;
         this.thumbnailService = thumbnailService;
@@ -172,11 +180,7 @@ public class MediaService {
         albumService.getAlbum(albumId, userId, bearerToken);
 
         // Retrieve all photos belonging to this album
-        return mediaRepository
-                .findAllByAlbumIdOrderByCreatedAtDesc(albumId)
-                .stream()
-                .map(MediaResponse::from)
-                .toList();
+        return withFavorites(mediaRepository.findAllByAlbumIdOrderByCreatedAtDesc(albumId), userId);
     }
 
     /**
@@ -188,8 +192,64 @@ public class MediaService {
     public List<MediaResponse> getMyGroupPhotos(UUID groupId, UUID userId, String bearerToken) {
         requireMember(groupId, userId, bearerToken);
 
-        return mediaRepository.findAllByGroupIdAndUploadedByOrderByCreatedAtDesc(groupId, userId).stream()
-                .map(MediaResponse::from)
+        return withFavorites(mediaRepository.findAllByGroupIdAndUploadedByOrderByCreatedAtDesc(groupId, userId), userId);
+    }
+
+    /**
+     * Favorites the image for the caller; doing it again changes nothing. Only an image the caller
+     * can view: personal images by their uploader, group images by current members of the group.
+     *
+     * @throws MediaNotFoundException                 no such image
+     * @throws OperationNotPermittedException         someone else's personal image
+     * @throws NotGroupMemberException                not a member of the image's group
+     * @throws com.circleup.media_service.exception.GroupServiceUnavailableException membership could not be checked
+     */
+    public void addFavorite(UUID mediaId, UUID userId, String bearerToken) {
+        Media media = findMedia(mediaId);
+        requireCanView(media, userId, bearerToken);
+        try {
+            favoriteRepository.addFavorite(userId, mediaId);
+        } catch (DataIntegrityViolationException e) {
+            // The image was deleted between the check and the insert (foreign key)
+            throw new MediaNotFoundException(mediaId);
+        }
+    }
+
+    /**
+     * Removes the caller's own favorite. Doing it again, or for an image that is gone or no longer
+     * accessible, changes nothing and reveals nothing, so no access check is needed.
+     */
+    public void removeFavorite(UUID mediaId, UUID userId) {
+        favoriteRepository.removeFavorite(userId, mediaId);
+    }
+
+    /**
+     * The caller's favorites, most recently favorited first, without the images they can no longer
+     * view (someone else's personal image, or a group they're no longer in). Those favorites are
+     * kept, not deleted, so they come back if access does. Group-service is asked once per group.
+     *
+     * @throws com.circleup.media_service.exception.GroupServiceUnavailableException membership could not be checked
+     */
+    public List<MediaResponse> getFavorites(UUID userId, String bearerToken) {
+        Map<UUID, Boolean> membership = new HashMap<>();
+        return favoriteRepository.findFavoriteMedia(userId).stream()
+                .filter(media -> media.getGroupId() == null
+                        ? media.getUploadedBy().equals(userId)
+                        : membership.computeIfAbsent(media.getGroupId(),
+                                groupId -> groupMembershipClient.isMember(groupId, userId, bearerToken)))
+                .map(media -> MediaResponse.from(media, true))
+                .toList();
+    }
+
+    // Responses for a list, with the caller's favorites looked up in one query
+    private List<MediaResponse> withFavorites(List<Media> mediaList, UUID userId) {
+        if (mediaList.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> favorites = favoriteRepository.findFavoriteMediaIds(
+                userId, mediaList.stream().map(Media::getId).toList());
+        return mediaList.stream()
+                .map(media -> MediaResponse.from(media, favorites.contains(media.getId())))
                 .toList();
     }
 

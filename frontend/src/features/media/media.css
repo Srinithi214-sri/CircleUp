@@ -246,8 +246,49 @@
 }
 
 .media-thumb {
+  position: relative;
   aspect-ratio: 4 / 3;
   background: var(--blue-deep);
+}
+
+/* Bookmark toggle on the photo's corner; filled when it's a favorite */
+.media-favorite {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  color: var(--blue);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.media-favorite:hover {
+  background: var(--paper);
+  color: var(--blue-deep);
+}
+
+.media-favorite--on {
+  background: var(--paper);
+}
+
+.media-favorite[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* Favorites link, at the right with the circle picker */
+.media .media-favorites-link {
+  margin-left: auto;
+}
+
+.media .media-favorites-link[aria-current='page'] {
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
 }
 
 .media-thumb img {
@@ -303,6 +344,10 @@
     flex-basis: auto;
   }
 
+  .media .media-favorites-link {
+    margin-left: 0;
+  }
+
   .media-albums,
   .media-photos {
     grid-template-columns: 1fr;
@@ -310,7 +355,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .media-album {
+  .media-album,
+  .media-favorite {
     transition: none;
   }
 }

@@ -35,6 +35,15 @@ export function TrashIcon() {
   );
 }
 
+// filled: the photo is a favorite
+export function BookmarkIcon({ filled = false }) {
+  return (
+    <svg {...base} fill={filled ? 'currentColor' : 'none'}>
+      <path d="M6 4h12v16l-6-4-6 4z" />
+    </svg>
+  );
+}
+
 export function ImageIcon() {
   return (
     <svg {...base} width={28} height={28}>

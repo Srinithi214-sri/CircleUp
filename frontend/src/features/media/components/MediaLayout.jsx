@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Link, Outlet, useNavigate, useParams } from 'react-router';
+import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router';
 import { readSession } from '../../../auth.js';
 import Wordmark from '../../../components/Wordmark.jsx';
 import { getCircle, getMyCircles } from '../../groups/api.js';
 import { CIRCLE_GONE, describeError } from '../../groups/errors.js';
 import { lower } from '../../groups/format.js';
 import { useLoad } from '../../groups/hooks.js';
-import { ChevronLeftIcon } from './Icons.jsx';
+import { BookmarkIcon, ChevronLeftIcon } from './Icons.jsx';
 import { LoadError, Loading } from './States.jsx';
 
 // The frame of the media screens: app bar, circle name and picker. It also keeps the photos uploaded
@@ -29,6 +29,11 @@ export default function MediaLayout() {
     [],
   );
 
+  const circleNames = useMemo(
+    () => new Map((circles.data?.items ?? []).map((c) => [lower(c.groupId), c.groupName])),
+    [circles.data],
+  );
+
   const context = useMemo(() => {
     if (!circle.data) return null;
     const myId = lower(session.userId);
@@ -39,11 +44,12 @@ export default function MediaLayout() {
       base,
       myId,
       nameFor: (userId) => (lower(userId) === myId ? 'You' : (names.get(lower(userId)) ?? 'Former member')),
+      circleNameFor: (circleId) => circleNames.get(lower(circleId)) ?? null,
       uploads,
       addUpload,
       removeUpload,
     };
-  }, [circle.data, session, groupId, base, uploads, addUpload, removeUpload]);
+  }, [circle.data, session, groupId, base, uploads, addUpload, removeUpload, circleNames]);
 
   const myCircles = circles.data?.items ?? [];
 
@@ -72,6 +78,10 @@ export default function MediaLayout() {
                 <h1 className="media__title">{circle.data.groupName}</h1>
                 <p className="media__subtitle">Photos and shared albums</p>
               </div>
+              <NavLink className="button button--small media-outline media-favorites-link" to={`${base}/favorites`}>
+                <BookmarkIcon />
+                Favorites
+              </NavLink>
               {myCircles.length > 1 && (
                 <div className="field media-picker">
                   <label className="field__label" htmlFor="media-circle">Circle</label>

@@ -11,6 +11,7 @@ import com.circleup.media_service.model.Media;
  * @param groupId      null for a personal upload
  * @param albumId      the album the image is in; null if none
  * @param hasThumbnail whether a thumbnail was stored for this image
+ * @param favorite     whether the current user has favorited this image
  */
 public record MediaResponse(
         UUID id,
@@ -21,9 +22,15 @@ public record MediaResponse(
         UUID groupId,
         UUID albumId,
         boolean hasThumbnail,
-        Instant createdAt) {
+        Instant createdAt,
+        boolean favorite) {
 
+    /** Not favorited, as for a new upload. */
     public static MediaResponse from(Media media) {
+        return from(media, false);
+    }
+
+    public static MediaResponse from(Media media, boolean favorite) {
         return new MediaResponse(
                 media.getId(),
                 media.getFileName(),
@@ -33,6 +40,7 @@ public record MediaResponse(
                 media.getGroupId(),
                 media.getAlbumId(),
                 media.getThumbnailKey() != null,
-                media.getCreatedAt());
+                media.getCreatedAt(),
+                favorite);
     }
 }
