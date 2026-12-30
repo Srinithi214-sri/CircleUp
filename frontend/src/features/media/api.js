@@ -95,6 +95,21 @@ export async function getAlbumPhotos(token, albumId) {
   return parse(await request(`/api/media/albums/${id(albumId)}/photos`, { token }));
 }
 
+/** PUT /api/media/{id}/favorite: favorites a photo you can view. Repeating it is safe. */
+export async function favoritePhoto(token, mediaId) {
+  await request(`/api/media/${id(mediaId)}/favorite`, { method: 'PUT', token });
+}
+
+/** DELETE /api/media/{id}/favorite: removes your favorite. Repeating it is safe. */
+export async function unfavoritePhoto(token, mediaId) {
+  await request(`/api/media/${id(mediaId)}/favorite`, { method: 'DELETE', token });
+}
+
+/** GET /api/media/favorites: your favorites you can still view, most recently favorited first. */
+export async function getFavorites(token) {
+  return parse(await request('/api/media/favorites', { token }));
+}
+
 /** DELETE /api/media/albums/{albumId}: its creator only, while still a member. Its photos are kept. */
 export async function deleteAlbum(token, albumId) {
   await request(`/api/media/albums/${id(albumId)}`, { method: 'DELETE', token });

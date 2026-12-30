@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useAuthRedirect } from '../../groups/hooks.js';
-import { deletePhoto, downloadPhoto, getThumbnail } from '../api.js';
+import { deletePhoto, downloadPhoto, favoritePhoto, getThumbnail, unfavoritePhoto } from '../api.js';
 import { describeMediaError } from '../errors.js';
 import { formatDateTime, formatSize } from '../format.js';
-import { DownloadIcon, ImageIcon, TrashIcon } from './Icons.jsx';
+import { BookmarkIcon, DownloadIcon, ImageIcon, TrashIcon } from './Icons.jsx';
 
 function saveBlob(blob, fileName) {
   const url = URL.createObjectURL(blob);
@@ -17,13 +17,24 @@ function saveBlob(blob, fileName) {
 }
 
 // media: a MediaResponse from an upload. Shown on the current user's own colours: they uploaded it.
-export default function PhotoCard({ media, token, albumName, canDelete, onDeleted }) {
+// circleName: shown in the details, for a photo from another circle (Favorites).
+// onFavoriteChange(mediaId, favorite): optional, called once the server has saved a change.
+export default function PhotoCard({ media, token, albumName, circleName, canDelete, onDeleted, onFavoriteChange }) {
   const onAuthError = useAuthRedirect();
   const [thumbnail, setThumbnail] = useState({ url: null, failed: false });
   const [downloading, setDownloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
+  const [favorite, setFavorite] = useState(Boolean(media.favorite));
+  const [savingFavorite, setSavingFavorite] = useState(false);
+
+  // Follow the server's value when the list is reloaded with a different one
+  const [favoriteFromServer, setFavoriteFromServer] = useState(media.favorite);
+  if (favoriteFromServer !== media.favorite) {
+    setFavoriteFromServer(media.favorite);
+    setFavorite(Boolean(media.favorite));
+  }
 
   useEffect(() => {
     if (!media.hasThumbnail) return undefined;
@@ -55,6 +66,26 @@ export default function PhotoCard({ media, token, albumName, canDelete, onDelete
       if (!onAuthError(err)) setError(describeMediaError(err, 'download'));
     } finally {
       setDownloading(false);
+    }
+  }
+
+  // Shown at once; put back if the server doesn't save it
+  async function toggleFavorite(event) {
+    event.preventDefault();
+    event.stopPropagation(); // never the card's own action
+    if (savingFavorite) return;
+    const next = !favorite;
+    setFavorite(next);
+    setSavingFavorite(true);
+    setError('');
+    try {
+      await (next ? favoritePhoto : unfavoritePhoto)(token, media.id);
+      setSavingFavorite(false);
+      onFavoriteChange?.(media.id, next);
+    } catch (err) {
+      setFavorite(!next);
+      setSavingFavorite(false);
+      if (!onAuthError(err)) setError(describeMediaError(err, 'favorite'));
     }
   }
 
@@ -94,6 +125,17 @@ export default function PhotoCard({ media, token, albumName, canDelete, onDelete
             <span>{previewText}</span>
           </div>
         )}
+        <button
+          type="button"
+          className={`media-favorite${favorite ? ' media-favorite--on' : ''}`}
+          onClick={toggleFavorite}
+          aria-pressed={favorite}
+          aria-busy={savingFavorite}
+          aria-label={favorite ? `Remove ${media.fileName} from favorites` : `Add ${media.fileName} to favorites`}
+          title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+        >
+          <BookmarkIcon filled={favorite} />
+        </button>
       </div>
 
       <div className="media-photo__body">
@@ -101,6 +143,7 @@ export default function PhotoCard({ media, token, albumName, canDelete, onDelete
         <p className="media-photo__meta">
           {formatSize(media.fileSize)} · {formatDateTime(media.createdAt)}
           {albumName ? ` · ${albumName}` : ''}
+          {circleName ? ` · ${circleName}` : ''}
         </p>
 
         {error && <p className="banner banner--error" role="alert">{error}</p>}

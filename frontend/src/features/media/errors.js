@@ -29,6 +29,8 @@ const BY_ACTION = {
   loadAlbums: { 403: NOT_MEMBER },
 
   loadPhotos: { 403: NOT_MEMBER },
+  // Adding and removing; removing only fails for reasons in COMMON
+  favorite: { 403: 'You don’t have access to this photo any more.', 404: 'This photo doesn’t exist any more.' },
 
 
   loadAlbum: {
