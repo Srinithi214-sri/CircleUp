@@ -3,7 +3,7 @@ import { request } from '../../api.js';
 
 const parse = (text) => (text ? JSON.parse(text) : null);
 
-/** GET /api/calls/active: lists active event calls the user is allowed to join (optional groupId filter). */
+/** GET /api/calls/active: lists active calls the user is allowed to join (optional groupId filter). */
 export async function getActiveCalls(groupId) {
   const query = groupId ? `?groupId=${encodeURIComponent(groupId)}` : '';
   return parse(await request(`/api/calls/active${query}`)) ?? [];
@@ -22,14 +22,14 @@ export async function startEventCall(eventId) {
   }));
 }
 
-/** POST /api/calls/{callId}/join: joins an active event call (YES group members only). */
+/** POST /api/calls/{callId}/join: joins an active call (an event's call: YES group members only). */
 export async function joinCallById(callId) {
   return parse(await request(`/api/calls/${encodeURIComponent(callId)}/join`, {
     method: 'POST',
   }));
 }
 
-/** POST /api/calls/{callId}/leave: leaves an active event call. */
+/** POST /api/calls/{callId}/leave: leaves an active call. */
 export async function leaveCallById(callId) {
   return parse(await request(`/api/calls/${encodeURIComponent(callId)}/leave`, {
     method: 'POST',

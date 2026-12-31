@@ -38,6 +38,14 @@ public class CallParticipant {
     @Column(name = "left_at")
     private Instant leftAt;
 
+    // Asked to join, and has until this moment to appear in the LiveKit room. Null once they are there.
+    @Column(name = "connecting_until")
+    private Instant connectingUntil;
+
+    // Taken out of the circle during the call
+    @Column(nullable = false)
+    private boolean removed;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -70,6 +78,7 @@ public class CallParticipant {
             this.joinedAt = now;
         }
         this.leftAt = null;
+        this.removed = false;
         this.status = STATUS_JOINED;
         this.updatedAt = now;
     }
@@ -77,7 +86,35 @@ public class CallParticipant {
     public void markLeft(Instant now) {
         this.status = STATUS_LEFT;
         this.leftAt = now;
+        this.connectingUntil = null;
         this.updatedAt = now;
+    }
+
+    public void connecting(Instant until) {
+        this.connectingUntil = until;
+    }
+
+    public boolean isConnecting(Instant now) {
+        return connectingUntil != null && connectingUntil.isAfter(now);
+    }
+
+    public void seenInRoom(Instant now) {
+        if (!isJoined()) {
+            markJoined(now);
+        }
+        this.connectingUntil = null;
+    }
+
+    public void remove(Instant now) {
+        if (isJoined()) {
+            markLeft(now);
+        }
+        this.removed = true;
+        this.updatedAt = now;
+    }
+
+    public boolean isRemoved() {
+        return removed;
     }
 
     public void markMissedIfNeverJoined(Instant now) {

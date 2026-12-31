@@ -97,6 +97,29 @@ The owner and admins can invite one person at a time. Each invite is a link to `
 
 Email invites need a Gmail account in `.env`: `MAIL_USERNAME` (the address) and `MAIL_APP_PASSWORD`, a 16-letter [app password](https://myaccount.google.com/apppasswords), not your normal password (it needs 2-Step Verification turned on). Without them, email invites answer `503` and phone invites still work. When a link can't be used, the error's `reason` says why: `NOT_FOUND` (`404`), `USED` or `EXPIRED` (`410`), or `WRONG_ACCOUNT` (`403`, with `sentTo`, the address it was for, partly hidden).
 
+### Calls
+
+LiveKit carries the voice and video; call-service decides who may join and keeps every call in `calls_db`. There are two kinds:
+
+| | Who can start it | Who can join | When it ends |
+|---|---|---|---|
+| A circle's call | Any member | Any member | When everyone has left |
+| An event's call | The event's creator | Members who answered `YES`, and the creator | When the host ends it or everyone has left |
+
+A circle, and an event, has at most one call at a time. When a call ends, its LiveKit room is closed, which disconnects anyone still in it. Someone who leaves the circle, or is removed from it, is also taken out of its calls.
+
+| Request | What it does |
+|---|---|
+| `POST /calls/{groupId}/join` | Start or join the circle's call |
+| `POST /api/events/{eventId}/calls` | Start or join the event's call |
+| `POST /api/calls/{callId}/join` | Join a call that is going on |
+| `POST /api/calls/{callId}/leave` | Leave it |
+| `POST /api/calls/{callId}/end` | End an event's call for everyone (host only) |
+| `GET /api/calls/active?groupId=` | Calls you can join now, in one circle or in all of yours |
+| `GET /api/calls/history?page=0&size=20` | Your past and current calls (`size` at most 50) |
+
+**Webhooks (for a server on the internet):** call-service asks LiveKit every 3 seconds who is in each call. LiveKit can also report changes itself: in LiveKit Cloud, under Settings > Webhooks, add `https://<your gateway>/calls/livekit/webhook`, signed with the API key from your `.env`. Then set `CALL_CHECK_INTERVAL_MS=30000`, so it only asks now and then in case a message was missed. On your own computer LiveKit cannot reach you, and the 3 seconds are fine.
+
 ### Errors
 
 Every service answers errors in the same format, [problem details](https://www.rfc-editor.org/rfc/rfc9457) (`Content-Type: application/problem+json`):

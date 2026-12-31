@@ -17,6 +17,7 @@ public class CallRecord {
     public static final String STATUS_ENDED = "ENDED";
     public static final String REASON_HOST_ENDED = "HOST_ENDED";
     public static final String REASON_ALL_LEFT = "ALL_LEFT";
+    public static final String REASON_CIRCLE_DELETED = "CIRCLE_DELETED";
 
     @Id
     @Column(name = "call_id", nullable = false, updatable = false)
@@ -59,19 +60,29 @@ public class CallRecord {
     }
 
     public static CallRecord startEventCall(UUID eventId, UUID groupId, String eventTitle,
-                                            UUID hostUserId, String hostName, String roomName, Instant now) {
+                                            UUID hostUserId, String hostName, Instant now) {
+        CallRecord call = startCircleCall(groupId, hostUserId, hostName, now);
+        call.eventId = eventId;
+        call.eventTitle = shorten(eventTitle, 200);
+        return call;
+    }
+
+    public static CallRecord startCircleCall(UUID groupId, UUID hostUserId, String hostName, Instant now) {
         CallRecord call = new CallRecord();
         call.callId = UUID.randomUUID();
-        call.eventId = eventId;
         call.groupId = groupId;
-        call.eventTitle = eventTitle;
         call.hostUserId = hostUserId;
-        call.hostName = hostName == null || hostName.isBlank() ? "Member" : hostName.trim();
-        call.roomName = roomName;
+        call.hostName = hostName == null || hostName.isBlank() ? "Member" : shorten(hostName.trim(), 100);
+        // A new room for every call: a login token for an earlier one does not open it
+        call.roomName = "call-" + call.callId;
         call.status = STATUS_ACTIVE;
         call.startedAt = now;
         call.updatedAt = now;
         return call;
+    }
+
+    private static String shorten(String text, int max) {
+        return text == null || text.length() <= max ? text : text.substring(0, max);
     }
 
     public boolean isActive() {

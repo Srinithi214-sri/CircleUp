@@ -7,8 +7,9 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 const openTabs = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 
 // Where a notification takes you. Keep it the same as linkFor in src/features/notifications/NotificationsPanel.jsx.
-function linkFor({ groupId, type, referenceId }) {
-  if (type === 'CALL_STARTED') return `/groups/${groupId}/call`;
+function linkFor({ groupId, type, referenceId, callId }) {
+  // An event's call has a callId; a circle's own call has one page per circle
+  if (type === 'CALL_STARTED') return callId ? `/calls/${callId}` : `/groups/${groupId}/call`;
   if (type === 'EXPENSE' && referenceId) return `/groups/${groupId}/expenses/${referenceId}`;
   if (type === 'PAYMENT') return `/groups/${groupId}/expenses/payments`;
   return `/groups/${groupId}`;
@@ -24,8 +25,8 @@ self.addEventListener('push', (event) => {
       if (isCall) {
         const caller = notification.callerName || 'Someone';
         return self.registration.showNotification(`${caller} is calling`, {
-          body: 'Tap Join to enter the circle call.',
-          tag: `call-${notification.groupId}`,
+          body: 'Tap Join to enter the call.',
+          tag: `call-${notification.callId ?? notification.groupId}`,
           renotify: true,
           requireInteraction: true,
           actions: [{ action: 'join', title: 'Join' }],
