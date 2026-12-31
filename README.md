@@ -95,7 +95,7 @@ The owner and admins can invite one person at a time. Each invite is a link to `
 | Email | group-service emails it from your Gmail account; the inviter never sees the link | Only the account logged in with that email address |
 | Phone | The answer carries the link; the app opens the inviter's WhatsApp or Messages with it | The first person to open it |
 
-Email invites need a Gmail account in `.env`: `MAIL_USERNAME` (the address) and `MAIL_APP_PASSWORD`, a 16-letter [app password](https://myaccount.google.com/apppasswords), not your normal password (it needs 2-Step Verification turned on). Without them, email invites answer `503` and phone invites still work. When a link can't be used, the error's `reason` says why: `NOT_FOUND` (`404`), `USED` or `EXPIRED` (`410`), or `WRONG_ACCOUNT` (`403`, with `sentTo`, the address it was for, partly hidden).
+Email invites need a Gmail account in `.env`: `MAIL_USERNAME` (the address) and `MAIL_APP_PASSWORD`, a 16-letter [app password](https://myaccount.google.com/apppasswords), not your normal password (it needs 2-Step Verification turned on). Without them, email invites answer `503` and phone invites still work. When a link can't be used, the error's `reason` says why: `NOT_FOUND` (`404`), `USED` or `EXPIRED` (`410`), or `WRONG_ACCOUNT` (`403`, with `sentTo`, the address it was for, partly hidden). To stop spam, one person can send 50 invite emails a day and one address can get 5; after that the answer is `429` (`circleup.invites.*` in group-service).
 
 ### Errors
 

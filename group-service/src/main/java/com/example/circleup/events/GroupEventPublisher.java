@@ -5,9 +5,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 //Tells the other services about changes to groups. They are not called directly: group-service
 //does not need to know who is listening, and keeps working when they are down.
@@ -24,38 +23,40 @@ import org.springframework.transaction.event.TransactionalEventListener;
 //                             removedBy = who removed them ("" if they left)
 //  type    = ROLE_CHANGED     userId = whose role changed, name = their name, role = OWNER, ADMIN or MEMBER
 //                             (a new OWNER means the actor handed the group over)
+//  eventId = different for every message. The same message can arrive twice: skip an eventId you have handled.
 //A name is "" when it is not known.
 //
-//AFTER_COMMIT: every method runs only once the change is really saved. If the transaction fails, nothing is sent.
+//@EventListener: every method runs straight away, inside the transaction that makes the change, and only puts
+//the message in the outbox. If the transaction fails, nothing is sent; if it succeeds, OutboxRelay sends it.
 @Component
 public class GroupEventPublisher {
 
     public static final String STREAM = "circleup:group-events";
 
-    private final EventBus eventBus;
+    private final Outbox outbox;
 
-    public GroupEventPublisher(EventBus eventBus) {
-        this.eventBus = eventBus;
+    public GroupEventPublisher(Outbox outbox) {
+        this.outbox = outbox;
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @EventListener
     public void groupDeleted(GroupDeletedEvent event) {
         publish("GROUP_DELETED", event.change(), Map.of());
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @EventListener
     public void groupRenamed(GroupRenamedEvent event) {
         publish("GROUP_RENAMED", event.change(), Map.of("oldName", event.oldName()));
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @EventListener
     public void memberAdded(MemberAddedEvent event) {
         publish("MEMBER_ADDED", event.change(), about(event.change().actorId(), event.change().actorName()));
     }
 
     //notification-service then also stops that user's live updates for the group
     //and tells their open pages, which take the group off their list.
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @EventListener
     public void memberRemoved(MemberRemovedEvent event) {
         Map<String, String> fields = about(event.userId(), event.name());
         boolean left = event.userId().equals(event.change().actorId());
@@ -63,7 +64,7 @@ public class GroupEventPublisher {
         publish("MEMBER_REMOVED", event.change(), fields);
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @EventListener
     public void roleChanged(RoleChangedEvent event) {
         Map<String, String> fields = about(event.userId(), event.name());
         fields.put("role", event.role().name());
@@ -78,7 +79,7 @@ public class GroupEventPublisher {
         fields.put("actorId", change.actorId().toString());
         fields.put("actorName", orEmpty(change.actorName()));
         fields.put("members", change.memberIds().stream().map(UUID::toString).collect(Collectors.joining(",")));
-        eventBus.publish(STREAM, fields);
+        outbox.add(STREAM, fields);
     }
 
     private static Map<String, String> about(UUID userId, String name) {

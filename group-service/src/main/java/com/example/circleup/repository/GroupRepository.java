@@ -23,8 +23,9 @@ public interface GroupRepository extends JpaRepository<Groups, UUID> {
     @EntityGraph(attributePaths = "members")
     Optional<Groups> findById(UUID groupId);
 
-    //Locks the group's row until the transaction ends (SELECT ... FOR UPDATE), so two people
-    //joining with personal invites at the same moment cannot both take the last free place
+    //Locks the group's row until the transaction ends (SELECT ... FOR UPDATE), so changes
+    //to one group wait for each other: two people cannot both take the last free place, and two
+    //handovers cannot leave two owners. Does not load the members: they are read later, under the lock.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from Groups g where g.groupId = :groupId")
     Optional<Groups> findByIdForUpdate(@Param("groupId") UUID groupId);
