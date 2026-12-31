@@ -6,7 +6,9 @@ import com.example.dto.PageResponse;
 import com.example.dto.UpdateEventRequest;
 import com.example.response.ApiResponse;
 import com.example.service.EventService;
+import com.example.service.EventTimeZoneSupport.EventOccurrence;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -49,12 +51,20 @@ public class EventController {
                 eventService.getMyEvents(page, size)));
     }
 
-    @GetMapping("/events/{eventId}")
+    @GetMapping({"/events/{eventId}", "/api/events/{eventId}"})
     public ResponseEntity<ApiResponse<EventResponse>> getEvent(@PathVariable UUID eventId) {
         return ResponseEntity.ok(ApiResponse.success("Event retrieved successfully", eventService.getEventById(eventId)));
     }
 
-    @PutMapping("/events/{eventId}")
+    @GetMapping("/events/{eventId}/occurrences")
+    public ResponseEntity<ApiResponse<List<EventOccurrence>>> getOccurrences(
+            @PathVariable UUID eventId,
+            @RequestParam(defaultValue = "5") int count) {
+        return ResponseEntity.ok(ApiResponse.success("Event occurrences retrieved successfully",
+                eventService.getOccurrences(eventId, count)));
+    }
+
+    @PutMapping({"/events/{eventId}", "/api/events/{eventId}"})
     public ResponseEntity<ApiResponse<EventResponse>> updateEvent(
             @PathVariable UUID eventId, @Valid @RequestBody UpdateEventRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Event updated successfully",

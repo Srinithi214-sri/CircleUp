@@ -327,6 +327,16 @@ public class MediaService {
     }
 
     /**
+     * Metadata for one image without streaming its bytes. Uses the same access rules as
+     * {@link #download}: personal images are uploader-only; group images require membership.
+     */
+    public MediaResponse getMetadata(UUID mediaId, UUID userId, String bearerToken) {
+        Media media = findMedia(mediaId);
+        requireCanView(media, userId, bearerToken);
+        return MediaResponse.from(media);
+    }
+
+    /**
      * The original image. Personal images: only the uploader. Group images: any current member.
      *
      * @throws MediaNotFoundException                 no such image

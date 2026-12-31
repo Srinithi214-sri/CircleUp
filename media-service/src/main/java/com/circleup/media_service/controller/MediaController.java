@@ -81,6 +81,16 @@ public class MediaController {
         return mediaService.getMyGroupPhotos(groupId, user.userId(), BearerTokens.from(authorization));
     }
 
+    /** Metadata for one image (no bytes). Used by chat-service to validate group attachments. */
+    @GetMapping("/{mediaId}")
+    public MediaResponse getMetadata(
+            @PathVariable UUID mediaId,
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+
+        return mediaService.getMetadata(mediaId, user.userId(), BearerTokens.from(authorization));
+    }
+
     /** The original image, as a file download with its original name. */
     @GetMapping("/{mediaId}/download")
     public ResponseEntity<InputStreamResource> download(

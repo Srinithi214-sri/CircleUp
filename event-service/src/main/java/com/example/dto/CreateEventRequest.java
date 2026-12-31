@@ -1,9 +1,11 @@
 package com.example.dto;
 
+import com.example.entity.RecurrenceRule;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.List;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -28,4 +30,21 @@ public class CreateEventRequest {
 
     @NotNull(message = "End date and time are required")
     private Instant endDateTime;
+
+    /** IANA time zone ID (e.g. Asia/Kolkata, America/New_York). Defaults to UTC. */
+    @Size(max = 64, message = "Time zone must be at most 64 characters")
+    private String timeZone;
+
+    /** Optional RSVP closing timestamp (must be at or before startDateTime). */
+    private Instant rsvpDeadline;
+
+    /** Optional recurrence rule (NONE, DAILY, WEEKLY, MONTHLY). */
+    private RecurrenceRule recurrenceRule;
+
+    /** Optional maximum number of occurrences (1..52) for recurring events. */
+    private Integer recurrenceCount;
+
+    /** Reminder offsets in minutes before start (defaults to [60, 1440]). */
+    @Size(max = 5, message = "At most 5 reminders can be configured")
+    private List<Integer> reminderOffsetsMinutes;
 }

@@ -240,6 +240,7 @@ services:
       EVENT_SERVICE_GRPC_PORT: 9093
       NOTIFICATION_SERVICE_GRPC_HOST: notification-service
       NOTIFICATION_SERVICE_GRPC_PORT: 9091
+      MEDIA_SERVICE_URL: http://media-service:8085
       INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-circleup-dev-internal-token}
       WEBSOCKET_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8085,http://localhost:9080
     secrets:
@@ -323,8 +324,11 @@ services:
   call-service:
     build: ./call-service
     environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/calls_db
+      DB_PASSWORD: ${DB_PASSWORD}
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       GROUP_SERVICE_GRPC_TARGET: static://group-service:9090
+      EVENT_SERVICE_GRPC_TARGET: static://event-service:9093
       SPRING_DATA_REDIS_HOST: valkey
       LIVEKIT_URL: ${LIVEKIT_URL:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
@@ -335,9 +339,13 @@ services:
     ports:
       - "8089:8088"
     depends_on:
+      postgres:
+        condition: service_healthy
       valkey:
         condition: service_started
       group-service:
+        condition: service_started
+      event-service:
         condition: service_started
     networks:
       - circleup-network

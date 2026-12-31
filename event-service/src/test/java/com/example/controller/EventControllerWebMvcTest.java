@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -15,6 +16,7 @@ import com.example.dto.EventResponse;
 import com.example.dto.PageResponse;
 import com.example.entity.EventStatus;
 import com.example.exception.GlobalExceptionHandler;
+import com.example.exception.UnauthorizedEventOperationException;
 import com.example.exception.UserNotGroupMemberException;
 import com.example.service.EventService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -129,5 +131,53 @@ class EventControllerWebMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.page").value(2))
                 .andExpect(jsonPath("$.data.size").value(10));
+    }
+
+    @Test
+    void updatesEventViaApiEventsPathForCreatorAndReturns403ForNonCreator() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        UUID creatorId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+        Instant start = Instant.now().plus(3, ChronoUnit.DAYS);
+        Instant end = start.plus(2, ChronoUnit.HOURS);
+
+        EventResponse updated = new EventResponse(eventId, groupId, creatorId, "Updated Meetup",
+                "Notes", "New Hall", start, end, EventStatus.SCHEDULED, Instant.now(), Instant.now(),
+                "Asia/Kolkata", null, com.example.entity.RecurrenceRule.NONE, null, List.of(60));
+        when(eventService.updateEvent(eq(eventId), any())).thenReturn(updated);
+
+        String body = """
+                {
+                  "title": "Updated Meetup",
+                  "description": "Notes",
+                  "location": "New Hall",
+                  "startDateTime": "%s",
+                  "endDateTime": "%s",
+                  "timeZone": "Asia/Kolkata",
+                  "reminderOffsetsMinutes": [60]
+                }
+                """.formatted(start, end);
+
+        mockMvc.perform(put("/api/events/{eventId}", eventId)
+                        .with(jwt().jwt(j -> j.claim("userId", creatorId.toString())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.title").value("Updated Meetup"))
+                .andExpect(jsonPath("$.data.location").value("New Hall"))
+                .andExpect(jsonPath("$.data.timeZone").value("Asia/Kolkata"));
+
+        when(eventService.updateEvent(eq(eventId), any()))
+                .thenThrow(new UnauthorizedEventOperationException("Only the event creator can modify this event"));
+
+        mockMvc.perform(put("/api/events/{eventId}", eventId)
+                        .with(jwt().jwt(j -> j.claim("userId", otherUserId.toString())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }

@@ -1,10 +1,12 @@
 package com.example.dto;
 
 import com.example.entity.EventStatus;
+import com.example.entity.RecurrenceRule;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.List;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -31,4 +33,16 @@ public class UpdateEventRequest {
     private Instant endDateTime;
 
     private EventStatus status;
+
+    @Size(max = 64, message = "Time zone must be at most 64 characters")
+    private String timeZone;
+
+    private Instant rsvpDeadline;
+
+    private RecurrenceRule recurrenceRule;
+
+    private Integer recurrenceCount;
+
+    @Size(max = 5, message = "At most 5 reminders can be configured")
+    private List<Integer> reminderOffsetsMinutes;
 }

@@ -67,20 +67,38 @@ class GroupSubscriptionAuthorizationInterceptorTest {
     }
 
     @Test
-    void typingTopicAndTypingSendDestinationsAreRejected() {
+    void typingTopicChecksMembershipAndAllowsAuthorizedMember() {
         UUID groupId = UUID.randomUUID();
         AuthenticatedUser member = new AuthenticatedUser(UUID.randomUUID(), "token");
+        AuthenticatedUser outsider = new AuthenticatedUser(UUID.randomUUID(), "token2");
         GroupSubscriptionAuthorizationInterceptor interceptor =
                 new GroupSubscriptionAuthorizationInterceptor(groupAccessService);
 
+        interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/topic/groups/" + groupId + "/typing", member), channel);
+        verify(groupAccessService).requireMember(groupId, member);
+
+        interceptor.preSend(frame(StompCommand.SEND, "/app/groups/" + groupId + "/typing", member), channel);
+
+        doThrow(new AccessDeniedException("not a member")).when(groupAccessService).requireMember(groupId, outsider);
         assertThatThrownBy(() -> interceptor.preSend(
-                frame(StompCommand.SUBSCRIBE, "/topic/groups/" + groupId + "/typing", member), channel))
+                frame(StompCommand.SUBSCRIBE, "/topic/groups/" + groupId + "/typing", outsider), channel))
                 .isInstanceOf(AccessDeniedException.class);
+
+        // Legacy chat.typing path stays rejected.
         assertThatThrownBy(() -> interceptor.preSend(
                 frame(StompCommand.SEND, "/app/groups/" + groupId + "/chat.typing", member), channel))
                 .isInstanceOf(AccessDeniedException.class);
-        verify(groupAccessService, never()).requireMember(org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void authenticatedMemberMaySubscribeToAckQueue() {
+        GroupSubscriptionAuthorizationInterceptor interceptor =
+                new GroupSubscriptionAuthorizationInterceptor(groupAccessService);
+        interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/user/queue/acks",
+                new AuthenticatedUser(UUID.randomUUID(), "token")), channel);
+        assertThatThrownBy(() -> interceptor.preSend(
+                frame(StompCommand.SUBSCRIBE, "/user/queue/acks", null), channel))
+                .isInstanceOf(AccessDeniedException.class);
     }
 
     @Test

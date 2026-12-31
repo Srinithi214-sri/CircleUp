@@ -11,6 +11,7 @@ import com.example.entity.RsvpStatus;
 import com.example.exception.EventAlreadyCancelledException;
 import com.example.exception.InvalidEventStateException;
 import com.example.exception.RSVPNotFoundException;
+import com.example.exception.RsvpDeadlinePassedException;
 import com.example.exception.UnauthorizedEventOperationException;
 import com.example.exception.UserNotGroupMemberException;
 import com.example.repository.EventRSVPRepository;
@@ -67,6 +68,9 @@ public class EventRSVPService {
         }
         if (event.getStatus() == EventStatus.COMPLETED) {
             throw new InvalidEventStateException("Cannot RSVP to a completed event");
+        }
+        if (event.isRsvpDeadlinePassed(Instant.now())) {
+            throw new RsvpDeadlinePassedException();
         }
         UUID userId = currentUserProvider.currentUserId();
         if (!membershipVerifier.isMember(event.getGroupId(), userId)) {

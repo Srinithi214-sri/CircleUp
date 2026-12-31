@@ -19,11 +19,9 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
 // Creates LiveKit access tokens: JWTs signed with the API secret that let one person into one room.
-// The secret stays on the server. See https://docs.livekit.io/home/get-started/authentication/
 @Component
 public class LiveKitTokens {
 
-    // Only for joining: LiveKit renews it by itself for people who are already in the call
     private static final long VALID_SECONDS = 600;
 
     private final String url;
@@ -43,20 +41,31 @@ public class LiveKitTokens {
     }
 
     public String create(UUID groupId, UUID userId, String name) {
+        return createForRoom(room(groupId), userId, name);
+    }
+
+    public String createForRoom(String roomName, UUID userId, String name) {
         if (url.isBlank() || apiKey.isBlank() || apiSecret.isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Calls aren't set up yet: LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are needed in .env");
         }
-        return sign(userId.toString(), name, Map.of("roomJoin", true, "room", room(groupId)));
+        return sign(userId.toString(), name, Map.of("roomJoin", true, "room", roomName));
     }
 
-    /** For this service itself: lets it ask LiveKit who is in the circle's room. */
     public String createForServer(UUID groupId) {
-        return sign("call-service", "call-service", Map.of("roomAdmin", true, "room", room(groupId)));
+        return createForServerRoom(room(groupId));
+    }
+
+    public String createForServerRoom(String roomName) {
+        return sign("call-service", "call-service", Map.of("roomAdmin", true, "room", roomName));
     }
 
     public static String room(UUID groupId) {
         return "circle-" + groupId;
+    }
+
+    public static String eventRoom(UUID eventId) {
+        return "event-" + eventId;
     }
 
     private String sign(String subject, String name, Map<String, Object> video) {

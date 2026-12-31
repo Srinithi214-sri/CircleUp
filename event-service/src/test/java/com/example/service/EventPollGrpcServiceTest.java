@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import com.example.dto.RSVPListResponse;
 import com.example.dto.RSVPResponse;
 import com.example.dto.RSVPSummaryResponse;
 import com.example.entity.Event;
 import com.example.entity.RsvpStatus;
+import com.example.event.grpc.EventCallContextReply;
 import com.example.event.grpc.EventPollSummary;
+import com.example.event.grpc.GetEventCallContextRequest;
 import com.example.event.grpc.GetEventPollDetailsRequest;
 import com.example.event.grpc.GetPollSummariesReply;
 import com.example.event.grpc.GetPollSummariesRequest;
@@ -135,6 +138,51 @@ class EventPollGrpcServiceTest {
                 .setEventId(eventId.toString()).build(), observer);
 
         assertEquals(Status.Code.PERMISSION_DENIED, ((StatusRuntimeException) observer.error).getStatus().getCode());
+    }
+
+    @Test
+    void getEventCallContextReturnsYesUsersAndCreatorForMember() {
+        UUID yesUser = UUID.randomUUID();
+        when(currentUserProvider.currentUserId()).thenReturn(userId);
+        when(eventService.requireEvent(eventId)).thenReturn(event);
+        when(membershipVerifier.isMember(groupId, userId)).thenReturn(true);
+        when(rsvpService.getPoll(eventId)).thenReturn(new RSVPListResponse(
+                eventId,
+                List.of(new RSVPResponse(userId, RsvpStatus.YES), new RSVPResponse(yesUser, RsvpStatus.YES)),
+                List.of(),
+                List.of(),
+                new RSVPSummaryResponse(2, 0, 0, 2)
+        ));
+
+        CapturingObserver<EventCallContextReply> observer = new CapturingObserver<>();
+        grpcService.getEventCallContext(GetEventCallContextRequest.newBuilder()
+                .setEventId(eventId.toString()).build(), observer);
+
+        assertNull(observer.error);
+        assertNotNull(observer.value);
+        assertEquals(eventId.toString(), observer.value.getEventId());
+        assertEquals(groupId.toString(), observer.value.getGroupId());
+        assertEquals(userId.toString(), observer.value.getCreatedByUserId());
+        assertEquals("Match", observer.value.getTitle());
+        assertEquals(event.getStatus().name(), observer.value.getEventStatus());
+        assertEquals(List.of(userId.toString(), yesUser.toString()), observer.value.getYesUserIdsList());
+    }
+
+    @Test
+    void getEventCallContextRejectsNonMemberAndInvalidUuid() {
+        CapturingObserver<EventCallContextReply> invalid = new CapturingObserver<>();
+        grpcService.getEventCallContext(GetEventCallContextRequest.newBuilder()
+                .setEventId("bad-uuid").build(), invalid);
+        assertEquals(Status.Code.INVALID_ARGUMENT, ((StatusRuntimeException) invalid.error).getStatus().getCode());
+
+        when(currentUserProvider.currentUserId()).thenReturn(userId);
+        when(eventService.requireEvent(eventId)).thenReturn(event);
+        when(membershipVerifier.isMember(groupId, userId)).thenReturn(false);
+
+        CapturingObserver<EventCallContextReply> denied = new CapturingObserver<>();
+        grpcService.getEventCallContext(GetEventCallContextRequest.newBuilder()
+                .setEventId(eventId.toString()).build(), denied);
+        assertEquals(Status.Code.PERMISSION_DENIED, ((StatusRuntimeException) denied.error).getStatus().getCode());
     }
 
     private static class CapturingObserver<T> implements StreamObserver<T> {

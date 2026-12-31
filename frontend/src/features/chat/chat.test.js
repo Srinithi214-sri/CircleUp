@@ -15,9 +15,22 @@ globalThis.localStorage = makeStorage();
 globalThis.sessionStorage = makeStorage();
 
 const {
+  TOMBSTONE_TEXT,
+  applyAck,
+  applyGroupMessageSummary,
+  applyGroupReadSummary,
+  applyMessageDelete,
+  applyMessageEdit,
   applyPollUpdate,
+  applyReceiptUpdate,
+  computeMessageDeliveryStatus,
+  countUnreadGroups,
+  formatTypingText,
+  indexSummaries,
+  latestOtherMessageId,
   latestPreviewText,
   mergeMessages,
+  sortCirclesByLatestMessage,
   unreadChatNotificationsForGroup,
   unreadCountByGroup,
 } = await import('./chatUtils.js');
@@ -89,6 +102,32 @@ describe('chat utilities', () => {
     const merged = mergeMessages(rest, ws);
     assert.deepEqual(merged.map((m) => m.id), [1, 2, 5, 10]);
     assert.equal(merged[2].content, 'fifth-updated');
+  });
+
+  it('applies authoritative REST event updates even when updatedAt precedes broadcast clock, including cleared description', () => {
+    const msgs = [{
+      id: 1,
+      messageType: 'EVENT_POLL',
+      poll: {
+        eventId: 'E1',
+        title: 'Old Title',
+        description: 'Old Desc',
+        location: 'Ground A',
+        startDateTime: '2027-01-10T10:00:00Z',
+        updatedAt: '2027-01-01T10:00:00.500Z',
+      },
+    }];
+    const updated = applyPollUpdate(msgs, 'e1', {
+      title: 'New Title',
+      description: '',
+      location: 'Ground B',
+      startDateTime: '2027-01-10T12:00:00Z',
+      updatedAt: '2027-01-01T10:00:00.100Z',
+    }, { authoritative: true });
+    assert.equal(updated[0].poll.title, 'New Title');
+    assert.equal(updated[0].poll.description, '');
+    assert.equal(updated[0].poll.location, 'Ground B');
+    assert.equal(updated[0].poll.startDateTime, '2027-01-10T12:00:00Z');
   });
 
   it('updates poll details in-place for flat chat-service PollBroadcastEvent ({ yes, no, maybe, total }) while preserving myVote', () => {
@@ -169,6 +208,144 @@ describe('chat utilities', () => {
     assert.equal(latestPreviewText({ messageType: 'EVENT_ACTIVITY', metadata: { title: 'Trek' } }, 'me'), 'Event: Trek');
     assert.equal(latestPreviewText({ messageType: 'EXPENSE_ACTIVITY', metadata: { title: 'Cricket' } }, 'me'), 'Expense: Cricket');
     assert.equal(latestPreviewText({ messageType: 'SETTLEMENT_ACTIVITY', content: 'Ajay settled up with Rahul.' }, 'me'), 'Ajay settled up with Rahul.');
+    assert.equal(latestPreviewText({ senderId: 'other', deleted: true, content: 'secret' }, 'me'), TOMBSTONE_TEXT);
+    assert.equal(latestPreviewText({ senderId: 'me', messageType: 'ATTACHMENT', content: '' }, 'me'), 'You: Photo');
+    assert.equal(latestPreviewText({
+      senderId: 'other',
+      senderUsername: 'Bob',
+      messageType: 'ATTACHMENT',
+      content: '',
+      attachments: [{ contentType: 'image/png', originalFilename: 'pic.png' }],
+    }, 'me'), 'Bob: Photo');
+    assert.equal(latestPreviewText({
+      senderId: 'other',
+      senderUsername: 'Bob',
+      messageType: 'ATTACHMENT',
+      content: '',
+      attachments: [{ contentType: 'application/pdf', originalFilename: 'rules.pdf' }],
+    }, 'me'), 'Bob: File: rules.pdf');
+  });
+
+  it('tracks sidebar summaries, unread group counts, sorting, and read sync', () => {
+    const initial = indexSummaries([
+      {
+        groupId: 'G1',
+        lastMessage: { id: 10, senderId: 'other', senderUsername: 'Bob', content: 'hi', createdAt: '2026-12-30T10:00:00Z' },
+        unreadCount: 2,
+        lastReadMessageId: 8,
+      },
+      {
+        groupId: 'G2',
+        lastMessage: { id: 20, senderId: 'me', senderUsername: 'Me', content: 'yo', createdAt: '2026-12-30T11:00:00Z' },
+        unreadCount: 0,
+        lastReadMessageId: 20,
+      },
+    ]);
+
+    // Sort puts G2 (11:00) before G1 (10:00) and G3 (no messages) last.
+    const sorted = sortCirclesByLatestMessage([{ groupId: 'G3' }, { groupId: 'G1' }, { groupId: 'G2' }], initial);
+    assert.deepEqual(sorted.map((c) => c.groupId), ['G2', 'G1', 'G3']);
+    assert.equal(countUnreadGroups([{ groupId: 'G1' }, { groupId: 'G2' }], initial), 1);
+
+    // Incoming message in G2 while viewing G1 increments G2 unread count.
+    const afterG2 = applyGroupMessageSummary(initial, {
+      type: 'GROUP_MESSAGE_UPDATED',
+      groupId: 'g2',
+      lastMessage: { id: 21, senderId: 'other', senderUsername: 'Bob', content: 'new', createdAt: '2026-12-30T12:00:00Z' },
+    }, { myId: 'me', activeGroupId: 'G1', pageVisible: true });
+    assert.equal(afterG2.g2.unreadCount, 1);
+    assert.equal(countUnreadGroups([{ groupId: 'G1' }, { groupId: 'G2' }], afterG2), 2);
+
+    // Editing same message id does NOT increment unread count.
+    const afterEdit = applyGroupMessageSummary(afterG2, {
+      type: 'GROUP_MESSAGE_UPDATED',
+      groupId: 'g2',
+      lastMessage: { id: 21, senderId: 'other', senderUsername: 'Bob', content: 'new!', createdAt: '2026-12-30T12:00:00Z' },
+    }, { myId: 'me', activeGroupId: 'G1', pageVisible: true });
+    assert.equal(afterEdit.g2.unreadCount, 1);
+
+    // Marking G2 read clears unread count cleanly.
+    const afterRead = applyGroupReadSummary(afterEdit, 'G2', 21);
+    assert.equal(afterRead.g2.unreadCount, 0);
+    assert.equal(afterRead.g2.lastReadMessageId, 21);
+  });
+
+  it('applies MESSAGE_EDITED, MESSAGE_DELETED, ack reconciliation, delivery status, and typing text', () => {
+    const msgs = [
+      { id: 1, content: 'hello', senderId: 'me' },
+      { id: 2, content: 'reply', senderId: 'other', replyTo: { id: 1, contentPreview: 'hello', deleted: false } },
+      { id: 'tmp-1', _optimistic: true, clientMessageId: 'c-1', content: 'pending', senderId: 'me' },
+    ];
+    const edited = applyMessageEdit(msgs, { messageId: 1, content: 'hello!', editedAt: '2026-12-29T10:00:00Z' });
+    assert.equal(edited[0].content, 'hello!');
+    assert.equal(edited[0].editedAt, '2026-12-29T10:00:00Z');
+
+    const deleted = applyMessageDelete(edited, { messageId: 1, deletedAt: '2026-12-29T10:01:00Z' });
+    assert.equal(deleted[0].deleted, true);
+    assert.equal(deleted[0].content, TOMBSTONE_TEXT);
+    assert.equal(deleted[1].replyTo.deleted, true);
+    assert.equal(deleted[1].replyTo.contentPreview, TOMBSTONE_TEXT);
+
+    const acked = applyAck(deleted, { clientMessageId: 'c-1', messageId: 3, createdAt: '2026-12-29T10:02:00Z' });
+    assert.equal(acked[2].id, 3);
+    assert.equal(acked[2]._optimistic, false);
+
+    assert.equal(computeMessageDeliveryStatus({ id: 'tmp', _optimistic: true }, [], 'me'), 'sending');
+    assert.equal(computeMessageDeliveryStatus({ id: 5 }, [{ userId: 'other', lastDeliveredMessageId: 4, lastReadMessageId: 2 }], 'me'), 'saved');
+    assert.equal(computeMessageDeliveryStatus({ id: 5 }, [{ userId: 'other', lastDeliveredMessageId: 5, lastReadMessageId: 2 }], 'me'), 'delivered');
+    assert.equal(computeMessageDeliveryStatus({ id: 5 }, [{ userId: 'other', lastDeliveredMessageId: 5, lastReadMessageId: 5 }], 'me'), 'read');
+
+    const afterRead = applyReceiptUpdate([], { groupId: 'g1', userId: 'other', lastDeliveredMessageId: 10, lastReadMessageId: 10 });
+    const afterStale = applyReceiptUpdate(afterRead, { groupId: 'g1', userId: 'OTHER', lastDeliveredMessageId: 8, lastReadMessageId: 6 });
+    assert.equal(afterStale[0].lastDeliveredMessageId, 10);
+    assert.equal(afterStale[0].lastReadMessageId, 10);
+
+    // Group chat: turns 'read' (white double tick) ONLY when ALL other members have read it.
+    const members = [{ userId: 'me' }, { userId: 'bob' }, { userId: 'carol' }];
+    assert.equal(
+      computeMessageDeliveryStatus({ id: 10 }, [{ userId: 'bob', lastDeliveredMessageId: 10, lastReadMessageId: 10 }], 'me', members),
+      'delivered',
+    );
+    assert.equal(
+      computeMessageDeliveryStatus(
+        { id: 10 },
+        [
+          { userId: 'bob', lastDeliveredMessageId: 10, lastReadMessageId: 10 },
+          { userId: 'carol', lastDeliveredMessageId: 10, lastReadMessageId: 9 },
+        ],
+        'me',
+        members,
+      ),
+      'delivered',
+    );
+    assert.equal(
+      computeMessageDeliveryStatus(
+        { id: 10 },
+        [
+          { userId: 'bob', lastDeliveredMessageId: 10, lastReadMessageId: 10 },
+          { userId: 'carol', lastDeliveredMessageId: 10, lastReadMessageId: 10 },
+        ],
+        'me',
+        members,
+      ),
+      'read',
+    );
+    assert.equal(
+      latestOtherMessageId(
+        [
+          { id: 25, senderId: 'me' },
+          { id: 28, senderId: 'bob' },
+          { id: 29, senderId: 'me' },
+        ],
+        'me',
+      ),
+      28,
+    );
+
+    assert.equal(formatTypingText([]), '');
+    assert.equal(formatTypingText([{ displayName: 'Alice' }]), 'Alice is typing…');
+    assert.equal(formatTypingText([{ displayName: 'Alice' }, { displayName: 'Bob' }]), 'Alice and Bob are typing…');
+    assert.equal(formatTypingText([{ displayName: 'A' }, { displayName: 'B' }, { displayName: 'C' }]), 'A, B and 1 other are typing…');
   });
 });
 
@@ -244,14 +421,17 @@ describe('createChatSocket', () => {
     });
     assert.deepEqual(client.activeDestinations(), [
       '/user/queue/errors',
+      '/user/queue/acks',
+      '/user/queue/summaries',
       '/topic/groups/g-1',
+      '/topic/groups/g-1/typing',
     ]);
 
     // Re-selecting same group must NOT create duplicate subscriptions
     socket.subscribeGroup('g-1', {
       onMessage: (m) => received.push({ from: 'g1', id: m.id }),
     });
-    assert.equal(client.activeDestinations().length, 2);
+    assert.equal(client.activeDestinations().length, 5);
 
     // Switching to group 2 unsubscribes group 1 first
     socket.subscribeGroup('g-2', {
@@ -259,7 +439,10 @@ describe('createChatSocket', () => {
     });
     assert.deepEqual(client.activeDestinations(), [
       '/user/queue/errors',
+      '/user/queue/acks',
+      '/user/queue/summaries',
       '/topic/groups/g-2',
+      '/topic/groups/g-2/typing',
     ]);
 
     // Sending message uses active destination

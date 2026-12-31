@@ -6,7 +6,6 @@ import { deletePushSubscription, getPushKey, savePushSubscription } from './api.
 import { pushState, subscribeToPush, unsubscribeFromPush } from './push.js';
 
 const TYPES = [
-  ['CHAT', 'Chat messages'],
   ['EVENT', 'Events'],
   ['EXPENSE', 'Expenses'],
   ['PAYMENT', 'Payments'],

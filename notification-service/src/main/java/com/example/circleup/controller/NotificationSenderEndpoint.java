@@ -111,33 +111,20 @@ public class NotificationSenderEndpoint extends NotificationSenderGrpc.Notificat
         observer.onCompleted();
     }
 
-    //Only group members listed in recipient_ids (offline or viewing another group) are notified, never the sender
+    //Chat unread counts & previews now live directly on each group row in chat-service.
+    //Validate the request and return 0 without creating general bell notifications.
     @Override
     public void chatMessageSent(ChatMessageNotificationRequest request,
                                 StreamObserver<SendNotificationReply> observer) {
-        UUID groupId = parseId("group_id", request.getGroupId());
-        Set<UUID> recipientIds = request.getRecipientIdsList().stream()
-                .map(id -> parseId("recipient_ids", id))
-                .collect(Collectors.toSet());
-        if (recipientIds.isEmpty()) {
-            observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(0).build());
-            observer.onCompleted();
-            return;
+        parseId("group_id", request.getGroupId());
+        for (String recipientId : request.getRecipientIdsList()) {
+            parseId("recipient_ids", recipientId);
         }
-        String senderName = nameOrDefault(request.getSenderName(), "A member");
-        String preview = request.getPreview() == null ? "" : request.getPreview().strip().replaceAll("\\s+", " ");
-        if (preview.isEmpty()) {
+        String preview = request.getPreview() == null ? "" : request.getPreview().strip();
+        if (!request.getRecipientIdsList().isEmpty() && preview.isEmpty()) {
             throw invalid("preview is required");
         }
-        String prefix = senderName + ": ";
-        int room = Math.max(0, MAX_MESSAGE_LENGTH - prefix.length());
-        String body = preview.length() > room ? preview.substring(0, Math.max(0, room - 1)) + "…" : preview;
-        String message = prefix + body;
-
-        int count = notificationService.notifyMembers(
-                groupId, CurrentUser.id(), NotificationType.CHAT.name(), message, null, recipientIds::contains);
-
-        observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(count).build());
+        observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(0).build());
         observer.onCompleted();
     }
 

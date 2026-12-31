@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
-// Asks LiveKit who is in a circle's room. See https://docs.livekit.io/reference/other/roomservice-api/
+// Asks LiveKit who is in a room.
 @Component
 public class LiveKitRooms {
 
@@ -34,16 +34,18 @@ public class LiveKitRooms {
         this.http = RestClient.builder().requestFactory(timeouts).build();
     }
 
-    /** The user ids of everyone in the room; empty when the room is gone. Throws if LiveKit can't answer. */
     public Set<String> peopleIn(UUID groupId) {
-        // The same address as for the browsers, but over HTTP: wss://... -> https://...
+        return peopleInRoom(LiveKitTokens.room(groupId));
+    }
+
+    public Set<String> peopleInRoom(String roomName) {
         String url = tokens.url().replaceFirst("^ws", "http").replaceAll("/+$", "")
                 + "/twirp/livekit.RoomService/ListParticipants";
         try {
             ListParticipantsReply reply = http.post().uri(url)
-                    .headers(headers -> headers.setBearerAuth(tokens.createForServer(groupId)))
+                    .headers(headers -> headers.setBearerAuth(tokens.createForServerRoom(roomName)))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("room", LiveKitTokens.room(groupId)))
+                    .body(Map.of("room", roomName))
                     .retrieve()
                     .body(ListParticipantsReply.class);
             if (reply == null || reply.participants() == null) {

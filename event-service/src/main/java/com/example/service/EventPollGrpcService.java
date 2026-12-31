@@ -1,10 +1,13 @@
 package com.example.service;
 
+import com.example.dto.RSVPListResponse;
 import com.example.dto.RSVPSummaryResponse;
 import com.example.entity.Event;
 import com.example.entity.RsvpStatus;
+import com.example.event.grpc.EventCallContextReply;
 import com.example.event.grpc.EventPollServiceGrpc;
 import com.example.event.grpc.EventPollSummary;
+import com.example.event.grpc.GetEventCallContextRequest;
 import com.example.event.grpc.GetEventPollDetailsRequest;
 import com.example.event.grpc.GetPollSummariesReply;
 import com.example.event.grpc.GetPollSummariesRequest;
@@ -13,6 +16,7 @@ import com.example.exception.EventAlreadyCancelledException;
 import com.example.exception.EventNotFoundException;
 import com.example.exception.GroupMembershipVerificationUnavailableException;
 import com.example.exception.InvalidUserIdentityException;
+import com.example.exception.RsvpDeadlinePassedException;
 import com.example.exception.UnauthorizedEventOperationException;
 import com.example.exception.UserNotGroupMemberException;
 import com.example.security.CurrentUserProvider;
@@ -118,6 +122,31 @@ public class EventPollGrpcService extends EventPollServiceGrpc.EventPollServiceI
         }
     }
 
+    @Override
+    public void getEventCallContext(GetEventCallContextRequest request,
+                                    StreamObserver<EventCallContextReply> observer) {
+        try {
+            UUID userId = currentUserProvider.currentUserId();
+            UUID eventId = parseUuid("event_id", request.getEventId());
+            Event event = eventService.requireEvent(eventId);
+            if (!membershipVerifier.isMember(event.getGroupId(), userId)) {
+                throw new UserNotGroupMemberException(event.getGroupId());
+            }
+            RSVPListResponse poll = rsvpService.getPoll(eventId);
+            EventCallContextReply.Builder reply = EventCallContextReply.newBuilder()
+                    .setEventId(event.getEventId().toString())
+                    .setGroupId(event.getGroupId().toString())
+                    .setCreatedByUserId(event.getCreatedBy().toString())
+                    .setTitle(event.getTitle())
+                    .setEventStatus(event.getStatus().name());
+            poll.yes().forEach(r -> reply.addYesUserIds(r.userId().toString()));
+            observer.onNext(reply.build());
+            observer.onCompleted();
+        } catch (RuntimeException exception) {
+            observer.onError(toGrpcError(exception));
+        }
+    }
+
     private static EventPollSummary toSummary(Event event, RSVPSummaryResponse counts, String myVote) {
         return EventPollSummary.newBuilder()
                 .setEventId(event.getEventId().toString())
@@ -165,7 +194,8 @@ public class EventPollGrpcService extends EventPollServiceGrpc.EventPollServiceI
                 || exception instanceof UserNotGroupMemberException) {
             return Status.PERMISSION_DENIED.withDescription(exception.getMessage()).asRuntimeException();
         }
-        if (exception instanceof EventAlreadyCancelledException) {
+        if (exception instanceof EventAlreadyCancelledException
+                || exception instanceof RsvpDeadlinePassedException) {
             return Status.FAILED_PRECONDITION.withDescription(exception.getMessage()).asRuntimeException();
         }
         if (exception instanceof InvalidUserIdentityException) {

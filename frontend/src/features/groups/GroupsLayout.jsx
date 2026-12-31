@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Outlet, useNavigate, useParams } from 'react-router';
+import { Outlet, useLocation, useNavigate, useParams } from 'react-router';
 import { logout } from '../../api.js';
 import { readSession } from '../../auth.js';
+import { getChatSummaries } from '../chat/api.js';
 import { createChatSocket } from '../chat/chatSocket.js';
+import {
+  applyGroupMessageSummary,
+  applyGroupReadSummary,
+  indexSummaries,
+} from '../chat/chatUtils.js';
 import '../chat/chat.css';
 import NotificationsPanel from '../notifications/NotificationsPanel.jsx';
 import { useNotifications } from '../notifications/useNotifications.js';
@@ -18,7 +24,9 @@ import './groups.css';
 // Also owns the single shared STOMP chat connection reused when switching between circles.
 export default function GroupsLayout() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { groupId } = useParams();
+  const onCallsPage = pathname.startsWith('/calls');
   const [session] = useState(readSession);
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -26,13 +34,70 @@ export default function GroupsLayout() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [chatStatus, setChatStatus] = useState('connecting');
   const [chatSocket, setChatSocket] = useState(null);
+  const [summaries, setSummaries] = useState({});
   const socketRef = useRef(null);
+  const activeGroupRef = useRef(groupId);
+  activeGroupRef.current = groupId;
+  const readChannelRef = useRef(null);
 
   const loadCircles = useCallback(() => getMyCircles(session.token), [session.token]);
   const circles = useLoad(loadCircles);
   const reloadCircles = circles.reload;
 
-  // Single shared STOMP connection for group chat across all circle switches.
+  const groupIdsKey = useMemo(
+    () => (circles.data?.items ?? []).map((c) => lower(c.groupId)).sort().join(','),
+    [circles.data?.items],
+  );
+
+  const refreshSummaries = useCallback(async () => {
+    const ids = groupIdsKey ? groupIdsKey.split(',').filter(Boolean) : [];
+    if (ids.length === 0) {
+      setSummaries({});
+      return;
+    }
+    try {
+      const list = await getChatSummaries(ids);
+      setSummaries(indexSummaries(list));
+    } catch {
+      // Non-fatal: will retry on next reconnect
+    }
+  }, [groupIdsKey]);
+
+  useEffect(() => {
+    refreshSummaries();
+  }, [refreshSummaries]);
+
+  // Cross-tab instant read sync for the same user account.
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return undefined;
+    const channel = new BroadcastChannel('circleup-chat-read');
+    readChannelRef.current = channel;
+    channel.onmessage = (event) => {
+      const data = event?.data;
+      if (!data?.groupId || lower(data.userId) !== lower(session?.userId)) return;
+      setSummaries((prev) => applyGroupReadSummary(prev, data.groupId, data.lastReadMessageId));
+    };
+    return () => {
+      channel.close();
+      readChannelRef.current = null;
+    };
+  }, [session?.userId]);
+
+  const markSummaryRead = useCallback((targetGroupId, lastReadMessageId) => {
+    if (!targetGroupId || !lastReadMessageId) return;
+    setSummaries((prev) => applyGroupReadSummary(prev, targetGroupId, lastReadMessageId));
+    try {
+      readChannelRef.current?.postMessage({
+        userId: session?.userId,
+        groupId: targetGroupId,
+        lastReadMessageId: Number(lastReadMessageId),
+      });
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
+  }, [session?.userId]);
+
+  // Single shared STOMP connection for group chat + live sidebar summaries across all circle switches.
   useEffect(() => {
     if (!session) return undefined;
     const socket = createChatSocket({
@@ -47,6 +112,32 @@ export default function GroupsLayout() {
       setChatSocket(null);
     };
   }, [session]);
+
+  useEffect(() => {
+    if (!chatSocket) return undefined;
+    chatSocket.setSummaryListener((event) => {
+      if (!event?.type) return;
+      if (event.type === 'GROUP_MESSAGE_UPDATED') {
+        setSummaries((prev) => applyGroupMessageSummary(prev, event, {
+          myId: session?.userId,
+          activeGroupId: activeGroupRef.current,
+          pageVisible: document.visibilityState !== 'hidden',
+        }));
+      } else if (event.type === 'GROUP_READ_UPDATED') {
+        setSummaries((prev) => applyGroupReadSummary(prev, event.groupId, event.lastReadMessageId));
+      }
+    });
+    return () => chatSocket.setSummaryListener(null);
+  }, [chatSocket, session?.userId]);
+
+  // Re-fetch authoritative unread counts & previews after STOMP reconnect.
+  const prevChatStatusRef = useRef(chatStatus);
+  useEffect(() => {
+    if (prevChatStatusRef.current !== 'connected' && chatStatus === 'connected') {
+      refreshSummaries();
+    }
+    prevChatStatusRef.current = chatStatus;
+  }, [chatStatus, refreshSummaries]);
 
   const notifications = useNotifications(session.token, {
     onGroupChanged: reloadCircles,
@@ -90,6 +181,8 @@ export default function GroupsLayout() {
     // Chat live updates
     chatSocket,
     chatStatus,
+    summaries,
+    markSummaryRead,
     notifications,
   }),
   [
@@ -101,6 +194,8 @@ export default function GroupsLayout() {
     notifications.status,
     chatSocket,
     chatStatus,
+    summaries,
+    markSummaryRead,
     notifications,
   ],
 );
@@ -108,13 +203,14 @@ export default function GroupsLayout() {
   const noCircles = circles.data?.items?.length === 0;
 
   return (
-    <div className={`circles${groupId ? ' circles--open' : ''}${noCircles ? ' circles--empty' : ''}`}>
+    <div className={`circles${groupId ? ' circles--open' : ''}${onCallsPage ? ' circles--calls' : ''}${noCircles ? ' circles--empty' : ''}`}>
       <Sidebar
         session={session}
         circles={circles.data}
         error={circles.error ? describeError(circles.error) : ''}
         onRetry={circles.reload}
         selectedId={groupId}
+        summaries={summaries}
         onCreate={() => setCreateOpen(true)}
         onJoin={() => setJoinOpen(true)}
         onInvite={() => setInviteOpen(true)}

@@ -7,13 +7,15 @@ spring:
     password: ${DB_PASSWORD:}
   sql:
     init:
-      mode: always
+      mode: never
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    baseline-on-migrate: true
+    baseline-version: 0
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
-    # Run schema.sql after Hibernate has created the tables
-    defer-datasource-initialization: true
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     properties:
       hibernate:
         jdbc:
@@ -71,6 +73,14 @@ chat:
     recent-messages-limit: ${CHAT_CACHE_RECENT_MESSAGES_LIMIT:50}
     poll-details-ttl: ${CHAT_CACHE_POLL_DETAILS_TTL:10m}
     poll-counts-ttl: ${CHAT_CACHE_POLL_COUNTS_TTL:1m}
+  media:
+    base-url: ${MEDIA_SERVICE_URL:http://localhost:8088}
+  rate-limit:
+    enabled: ${CHAT_RATE_LIMIT_ENABLED:true}
+    send-max-requests: ${CHAT_RATE_LIMIT_SEND_MAX:20}
+    send-window: ${CHAT_RATE_LIMIT_SEND_WINDOW:10s}
+    typing-max-requests: ${CHAT_RATE_LIMIT_TYPING_MAX:15}
+    typing-window: ${CHAT_RATE_LIMIT_TYPING_WINDOW:10s}
   websocket:
     allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://localhost:63342,http://localhost:8000,http://localhost:8084,http://localhost:8085,http://localhost:9080}
 

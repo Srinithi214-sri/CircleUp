@@ -12,8 +12,7 @@ import org.springframework.stereotype.Component;
 
 import tools.jackson.databind.json.JsonMapper;
 
-// Tells the other services about calls, through Valkey streams. A call works without them, so if Valkey is
-// down it only means no ringing and no line in the chat.
+// Tells the other services about calls, through Valkey streams.
 @Component
 public class CallEvents {
 
@@ -28,10 +27,16 @@ public class CallEvents {
         this.json = json;
     }
 
-    /** Sent by notification-service to every page this person has open. See "Publishing an update" in its README. */
+    /** Sent by notification-service to every page this person has open. */
     public void toUser(UUID userId, String type, Map<String, String> payload) {
         publish("circleup:realtime-events",
                 Map.of("type", type, "target", "user:" + userId, "payload", json.writeValueAsString(payload)));
+    }
+
+    /** Sent by notification-service to every browser viewing this circle (live event card updates). */
+    public void toGroupRealtime(UUID groupId, String type, Map<String, String> payload) {
+        publish("circleup:realtime-events",
+                Map.of("type", type, "target", "group:" + groupId, "payload", json.writeValueAsString(payload)));
     }
 
     /** CALL_STARTED or CALL_ENDED: chat-service writes it as a line in the circle's chat. */

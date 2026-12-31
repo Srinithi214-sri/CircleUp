@@ -1,5 +1,6 @@
 package com.example.entity;
 
+import com.example.service.EventTimeZoneSupport;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -55,6 +56,22 @@ public class Event {
     @Column(name = "end_date_time", nullable = false)
     private Instant endDateTime;
 
+    @Column(name = "time_zone", nullable = false, length = 64)
+    private String timeZone = EventTimeZoneSupport.DEFAULT_TIME_ZONE;
+
+    @Column(name = "rsvp_deadline")
+    private Instant rsvpDeadline;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "recurrence_rule", nullable = false, length = 20)
+    private RecurrenceRule recurrenceRule = RecurrenceRule.NONE;
+
+    @Column(name = "recurrence_count")
+    private Integer recurrenceCount;
+
+    @Column(name = "reminder_offsets_minutes", nullable = false, length = 128)
+    private String reminderOffsetsMinutes = "60,1440";
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private EventStatus status;
@@ -73,7 +90,9 @@ public class Event {
     private List<EventRsvp> rsvps = new ArrayList<>();
 
     private Event(UUID groupId, UUID createdBy, String title, String description,
-                  String location, Instant startDateTime, Instant endDateTime) {
+                  String location, Instant startDateTime, Instant endDateTime,
+                  String timeZone, Instant rsvpDeadline, RecurrenceRule recurrenceRule,
+                  Integer recurrenceCount, String reminderOffsetsMinutes) {
         this.groupId = groupId;
         this.createdBy = createdBy;
         this.title = title;
@@ -81,25 +100,65 @@ public class Event {
         this.location = location;
         this.startDateTime = startDateTime;
         this.endDateTime = endDateTime;
+        this.timeZone = (timeZone == null || timeZone.isBlank()) ? EventTimeZoneSupport.DEFAULT_TIME_ZONE : timeZone;
+        this.rsvpDeadline = rsvpDeadline;
+        this.recurrenceRule = recurrenceRule == null ? RecurrenceRule.NONE : recurrenceRule;
+        this.recurrenceCount = recurrenceCount;
+        this.reminderOffsetsMinutes = reminderOffsetsMinutes == null ? "60,1440" : reminderOffsetsMinutes;
         this.status = EventStatus.SCHEDULED;
     }
 
     public static Event create(UUID groupId, UUID createdBy, String title, String description,
                                String location, Instant startDateTime, Instant endDateTime) {
-        return new Event(groupId, createdBy, title, description, location, startDateTime, endDateTime);
+        return new Event(groupId, createdBy, title, description, location, startDateTime, endDateTime,
+                EventTimeZoneSupport.DEFAULT_TIME_ZONE, null, RecurrenceRule.NONE, null, "60,1440");
+    }
+
+    public static Event create(UUID groupId, UUID createdBy, String title, String description,
+                               String location, Instant startDateTime, Instant endDateTime,
+                               String timeZone, Instant rsvpDeadline, RecurrenceRule recurrenceRule,
+                               Integer recurrenceCount, List<Integer> reminderOffsetsMinutes) {
+        return new Event(groupId, createdBy, title, description, location, startDateTime, endDateTime,
+                EventTimeZoneSupport.normalizeZoneId(timeZone),
+                rsvpDeadline,
+                recurrenceRule,
+                EventTimeZoneSupport.validateRecurrenceCount(recurrenceRule, recurrenceCount),
+                EventTimeZoneSupport.serializeOffsets(reminderOffsetsMinutes));
     }
 
     public void update(String title, String description, String location,
                        Instant startDateTime, Instant endDateTime, EventStatus status) {
+        update(title, description, location, startDateTime, endDateTime, status,
+                this.timeZone, this.rsvpDeadline, this.recurrenceRule, this.recurrenceCount,
+                EventTimeZoneSupport.parseOffsetsCsv(this.reminderOffsetsMinutes));
+    }
+
+    public void update(String title, String description, String location,
+                       Instant startDateTime, Instant endDateTime, EventStatus status,
+                       String timeZone, Instant rsvpDeadline, RecurrenceRule recurrenceRule,
+                       Integer recurrenceCount, List<Integer> reminderOffsetsMinutes) {
         this.title = title;
         this.description = description;
         this.location = location;
         this.startDateTime = startDateTime;
         this.endDateTime = endDateTime;
+        this.timeZone = EventTimeZoneSupport.normalizeZoneId(timeZone);
+        this.rsvpDeadline = rsvpDeadline;
+        this.recurrenceRule = recurrenceRule == null ? RecurrenceRule.NONE : recurrenceRule;
+        this.recurrenceCount = EventTimeZoneSupport.validateRecurrenceCount(this.recurrenceRule, recurrenceCount);
+        this.reminderOffsetsMinutes = EventTimeZoneSupport.serializeOffsets(reminderOffsetsMinutes);
         if (status != null) {
             this.status = status;
         }
         this.updatedAt = Instant.now();
+    }
+
+    public boolean isRsvpDeadlinePassed(Instant now) {
+        return rsvpDeadline != null && !now.isBefore(rsvpDeadline);
+    }
+
+    public List<Integer> reminderOffsetsList() {
+        return EventTimeZoneSupport.parseOffsetsCsv(reminderOffsetsMinutes);
     }
 
     public void addRsvp(EventRsvp rsvp) {
@@ -111,6 +170,15 @@ public class Event {
     void createTimestamps() {
         createdAt = Instant.now();
         updatedAt = createdAt;
+        if (timeZone == null || timeZone.isBlank()) {
+            timeZone = EventTimeZoneSupport.DEFAULT_TIME_ZONE;
+        }
+        if (recurrenceRule == null) {
+            recurrenceRule = RecurrenceRule.NONE;
+        }
+        if (reminderOffsetsMinutes == null) {
+            reminderOffsetsMinutes = "60,1440";
+        }
     }
 
     @PreUpdate
