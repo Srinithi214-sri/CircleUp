@@ -27,7 +27,7 @@ docker compose up --build -d
 | Expense service | http://localhost:8083 (Swagger: `/swagger-ui.html`) |
 | Event service | http://localhost:8084 |
 | Eureka dashboard | http://localhost:8761 |
-| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db`, `expenses_db`, `events_db` and `notify_db` |
+| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db`, `expenses_db`, `events_db`, `notify_db`, `media_db`, `chats_db` and `calls_db` |
 | Valkey (event bus) | `localhost:6379` |
 
 `docker compose down` stops everything and keeps the data. `docker compose down -v` also deletes the databases.
@@ -37,6 +37,13 @@ If you already ran CircleUp before the notification service was added, create it
 ```bash
 docker compose up -d --wait postgres
 docker compose exec postgres createdb -U circleup notify_db
+```
+
+Do the same if you ran CircleUp before call history was added. Without `calls_db`, the call service keeps restarting:
+
+```bash
+docker compose up -d --wait postgres
+docker compose exec postgres createdb -U circleup calls_db
 ```
 
 If you ran CircleUp before groups had roles, the old `groups_db` tables no longer fit, so empty that database once. This deletes all groups:
