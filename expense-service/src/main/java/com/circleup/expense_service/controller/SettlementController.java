@@ -37,7 +37,7 @@ public class SettlementController {
         this.settlementAccessService = settlementAccessService;
     }
 
-    // Record a payment. With an Idempotency-Key header (any random text, e.g. a UUID), sending the
+    // Start a payment attempt, as PENDING; only the payer (paidBy) can. With an Idempotency-Key header (any random text, e.g. a UUID), sending the
     // same request again returns the payment the first one recorded instead of recording it twice:
     // still 201, plus "Idempotent-Replayed: true". Without the header, every request records a payment.
     @PostMapping
@@ -84,7 +84,27 @@ public class SettlementController {
                 groupId, HistoryPages.newestFirst(page, size, "settlementId"), AuthenticatedUser.current()));
     }
 
-    // Mark a payment as settled: status=COMPLETED is the only accepted value
+    // The payer says they have paid: PENDING -> CLAIMED, and the receiver is notified
+    @PostMapping("/{settlementId}/claim")
+    public ResponseEntity<SettlementResponse> claimPayment(@PathVariable String settlementId) {
+        return ResponseEntity.ok(settlementAccessService.claimPayment(settlementId, AuthenticatedUser.current()));
+    }
+
+    // The receiver confirms the money arrived: CLAIMED -> SETTLED. Only now does it change balances.
+    @PostMapping("/{settlementId}/confirm")
+    public ResponseEntity<SettlementResponse> confirmPayment(@PathVariable String settlementId) {
+        return ResponseEntity.ok(settlementAccessService.confirmPayment(settlementId, AuthenticatedUser.current()));
+    }
+
+    // The receiver did not get the money: CLAIMED -> CANCELLED, and the payer is notified.
+    // A cancelled attempt stays cancelled; paying again is a new attempt (POST with a new key).
+    @PostMapping("/{settlementId}/cancel")
+    public ResponseEntity<SettlementResponse> cancelPayment(@PathVariable String settlementId) {
+        return ResponseEntity.ok(settlementAccessService.cancelPayment(settlementId, AuthenticatedUser.current()));
+    }
+
+    // The same three changes through the older route: status=CLAIMED, SETTLED or CANCELLED, with
+    // the same rules. COMPLETED (sent by earlier clients) means SETTLED; any other value is 400.
     @PatchMapping("/{settlementId}/status")
     public ResponseEntity<SettlementResponse> updateSettlementStatus(
             @PathVariable String settlementId,

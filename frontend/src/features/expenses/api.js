@@ -51,8 +51,10 @@ export async function getGroupSettlements(token, groupId, { page = 0, size = 20 
 }
 
 /**
- * POST /api/settlements: records a payment as PENDING. It only counts once marked as paid.
- * Sending the same idempotencyKey again returns the payment already recorded instead of a second one.
+ * POST /api/settlements: starts a payment attempt as PENDING. Only the payer (paidBy) can, and it
+ * only counts in balances once the receiver confirms it (SETTLED). Sending the same idempotencyKey
+ * again returns the attempt already started instead of a second one; the key of a cancelled attempt
+ * answers 409, so a new attempt needs a new key.
  */
 export async function recordPayment(token, body, { idempotencyKey } = {}) {
   return parse(await request('/api/settlements', {
@@ -63,10 +65,17 @@ export async function recordPayment(token, body, { idempotencyKey } = {}) {
   }));
 }
 
-/** PATCH /api/settlements/{id}/status?status=COMPLETED: marks a payment as paid. */
-export async function markPaymentAsPaid(token, settlementId) {
-  return parse(await request(`/api/settlements/${id(settlementId)}/status?status=COMPLETED`, {
-    method: 'PATCH',
-    token,
-  }));
+/** POST /api/settlements/{id}/claim: the payer says they have paid. PENDING -> CLAIMED; the receiver is notified. */
+export async function claimPayment(token, settlementId) {
+  return parse(await request(`/api/settlements/${id(settlementId)}/claim`, { method: 'POST', token }));
+}
+
+/** POST /api/settlements/{id}/confirm: the receiver got the money. CLAIMED -> SETTLED; now it counts. */
+export async function confirmPayment(token, settlementId) {
+  return parse(await request(`/api/settlements/${id(settlementId)}/confirm`, { method: 'POST', token }));
+}
+
+/** POST /api/settlements/{id}/cancel: the receiver didn't get it. CLAIMED -> CANCELLED; the payer is notified. */
+export async function cancelPayment(token, settlementId) {
+  return parse(await request(`/api/settlements/${id(settlementId)}/cancel`, { method: 'POST', token }));
 }

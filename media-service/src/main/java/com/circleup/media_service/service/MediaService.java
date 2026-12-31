@@ -253,7 +253,8 @@ public class MediaService {
                 .toList();
     }
 
-    private ImageType detectType(MultipartFile file) {
+    // Also used by UpiQrService, so QR images are checked the same way
+    static ImageType detectType(MultipartFile file) {
         byte[] header;
         try (InputStream in = file.getInputStream()) {
             header = in.readNBytes(12);

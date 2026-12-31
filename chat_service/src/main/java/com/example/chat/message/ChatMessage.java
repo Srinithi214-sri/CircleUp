@@ -51,8 +51,11 @@ public class ChatMessage {
     @Column(name = "reference_id", updatable = false)
     private UUID referenceId;
 
-    /** JSON-encoded structured metadata for activity messages (amount, title, paidBy, etc.). */
-    @Column(name = "metadata", updatable = false, columnDefinition = "text")
+    /**
+     * JSON-encoded structured metadata for activity messages (amount, title, paidBy, etc.).
+     * Changed only by {@link #markExpenseDeleted}.
+     */
+    @Column(name = "metadata", columnDefinition = "text")
     private String metadata;
 
     /** Optional client-generated correlation key for idempotent send retries and delivery acks. */
@@ -127,6 +130,15 @@ public class ChatMessage {
     public void edit(String newContent, Instant at) {
         this.content = newContent;
         this.editedAt = at;
+    }
+
+    /**
+     * The expense behind this EXPENSE_ACTIVITY card was deleted: the card stays, without the
+     * expense's details. Not an edit by the sender, so editedAt is left alone.
+     */
+    public void markExpenseDeleted(String newContent, String newMetadata) {
+        this.content = newContent;
+        this.metadata = newMetadata;
     }
 
     public void softDelete(UUID byUserId, Instant at) {

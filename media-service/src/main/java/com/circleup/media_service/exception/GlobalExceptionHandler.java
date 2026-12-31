@@ -49,6 +49,16 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
+    @ExceptionHandler(UpiQrNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleUpiQrNotFound(UpiQrNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(UpiQrConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleUpiQrConflict(UpiQrConflictException ex) {
+        return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(OperationNotPermittedException.class)
     public ResponseEntity<Map<String, Object>> handleOperationNotPermitted(OperationNotPermittedException ex) {
         return error(HttpStatus.FORBIDDEN, ex.getMessage());

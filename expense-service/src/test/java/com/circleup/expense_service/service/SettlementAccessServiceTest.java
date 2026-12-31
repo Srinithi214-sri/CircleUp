@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -46,6 +47,7 @@ import com.circleup.expense_service.exception.GroupNotAccessibleException;
 import com.circleup.expense_service.exception.GroupServiceUnavailableException;
 import com.circleup.expense_service.exception.OperationNotPermittedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
+import com.circleup.expense_service.exception.SettlementStateConflictException;
 import com.circleup.expense_service.group.GroupAccess;
 import com.circleup.expense_service.group.GroupClient;
 import com.circleup.expense_service.security.Caller;
@@ -146,6 +148,17 @@ class SettlementAccessServiceTest {
             assertThatThrownBy(() -> accessService.recordSettlement(request, "key-1", caller)).isSameAs(clash);
         }
 
+        @Test
+        void onlyThePayerCanStartAnAttemptAndTheKeyIsNeverLookedUp() {
+            Caller caller = caller(OTHER_MEMBER);
+            groupServiceAnswers(caller);
+
+            assertThatThrownBy(() -> accessService.recordSettlement(request(MEMBER, OTHER_MEMBER), "key-1", caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the payer can start a payment");
+            verifyNoInteractions(settlementService);
+        }
+
         @ParameterizedTest
         @ValueSource(strings = {"", "has spaces", "semi;colon", "ü"})
         void aKeyWithOtherCharactersIsRefusedBeforeAnythingElse(String key) {
@@ -200,26 +213,39 @@ class SettlementAccessServiceTest {
             verify(settlementService).createSettlement(request);
         }
 
+        // Not even the group's owner may record a payment between two other members
         @Test
-        void anyMemberCanRecordAPaymentBetweenTwoMembers() {
-            // who records the payment is not restricted; payer and receiver must be members
+        void aMemberWhoIsNotThePayerCannotRecordThePayment() {
             Caller caller = caller(OWNER);
             groupServiceAnswers(caller);
-            SettlementRequest request = request(MEMBER, OTHER_MEMBER);
 
-            accessService.createSettlement(request, caller);
-
-            verify(settlementService).createSettlement(request);
+            assertThatThrownBy(() -> accessService.createSettlement(request(MEMBER, OTHER_MEMBER), caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the payer can start a payment");
+            verify(settlementService, never()).createSettlement(any());
         }
 
         @Test
-        void payerMustBeAMember() {
+        void theReceiverCannotRecordThePaymentForThePayer() {
+            Caller caller = caller(OTHER_MEMBER);
+            groupServiceAnswers(caller);
+
+            assertThatThrownBy(() -> accessService.createSettlement(request(MEMBER, OTHER_MEMBER), caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the payer can start a payment");
+            verify(settlementService, never()).createSettlement(any());
+        }
+
+        // The payer is always the caller, who has passed the membership check, so a payer from
+        // outside the group can only be named by someone else, and that is refused first
+        @Test
+        void aPaymentNamingAnOutsiderAsThePayerIsRefused() {
             Caller caller = caller(MEMBER);
             groupServiceAnswers(caller);
 
             assertThatThrownBy(() -> accessService.createSettlement(request(OUTSIDER, MEMBER), caller))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("The payer must be a member of the group");
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the payer can start a payment");
             verify(settlementService, never()).createSettlement(any());
         }
 
@@ -392,111 +418,264 @@ class SettlementAccessServiceTest {
             return found;
         }
 
-        private static SettlementResponse completed() {
+        private static SettlementResponse withStatus(SettlementStatus status) {
             SettlementResponse updated = new SettlementResponse();
-            updated.setStatus(SettlementStatus.COMPLETED);
+            updated.setStatus(status);
             return updated;
         }
 
-        @Test
-        void memberCanMarkAPendingSettlementCompletedAfterTheMembershipCheck() {
-            Caller caller = caller(MEMBER);
-            stored(MEMBER, OWNER, SettlementStatus.PENDING);
-            groupServiceAnswers(caller);
-            SettlementResponse updated = completed();
-            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
-                    .thenReturn(new StatusChange(updated, true));
+        private SettlementResponse changes(SettlementStatus target, boolean changed) {
+            SettlementResponse updated = withStatus(target);
+            when(settlementService.changeStatus(SETTLEMENT_ID, target)).thenReturn(new StatusChange(updated, changed));
+            return updated;
+        }
 
-            assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
-                    .isSameAs(updated);
+        // ----- PENDING -> CLAIMED, by the payer -----
+
+        @Test
+        void thePayerClaimsAndTheReceiverIsNotifiedAfterTheChange() {
+            Caller caller = caller(MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
+            groupServiceAnswers(caller);
+            SettlementResponse updated = changes(SettlementStatus.CLAIMED, true);
+
+            assertThat(accessService.claimPayment(SETTLEMENT_ID, caller)).isSameAs(updated);
 
             InOrder order = inOrder(groupClient, settlementService, notificationClient);
             order.verify(groupClient).getGroup(GROUP, caller.token());
-            order.verify(settlementService).changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
-            // The payer and the receiver hear about it only after the change is saved
-            order.verify(notificationClient).paymentCompleted(updated, group(), caller);
+            order.verify(settlementService).changeStatus(SETTLEMENT_ID, SettlementStatus.CLAIMED);
+            // The receiver hears about it only after the change is saved
+            order.verify(notificationClient).paymentClaimed(updated, group(), caller);
+            verify(notificationClient, never()).paymentCancelled(any(), any(), any());
         }
 
         @Test
-        void receiverCanMarkCompleted() {
+        void theReceiverCannotClaimAndNothingChanges() {
             Caller caller = caller(OTHER_MEMBER);
             stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
             groupServiceAnswers(caller);
-            SettlementResponse updated = completed();
-            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
-                    .thenReturn(new StatusChange(updated, true));
 
-            assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
-                    .isSameAs(updated);
-        }
-
-        // Not even the group's owner may, when the payment is between two other members
-        @Test
-        void memberWhoIsNeitherPayerNorReceiverIsRefusedAndNothingChanges() {
-            Caller caller = caller(OWNER);
-            stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
-            groupServiceAnswers(caller);
-
-            assertThatThrownBy(() ->
-                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
+            assertThatThrownBy(() -> accessService.claimPayment(SETTLEMENT_ID, caller))
                     .isInstanceOf(OperationNotPermittedException.class)
-                    .hasMessage("Only the payer or the receiver can mark this payment as paid");
+                    .hasMessage("Only the payer can mark this payment as paid");
             verify(settlementService, never()).changeStatus(any(), any());
             verifyNoInteractions(notificationClient);
         }
 
         @Test
-        void alreadyCompletedSettlementIsAcceptedAgain() {
+        void aRepeatedClaimNotifiesNobodyASecondTime() {
             Caller caller = caller(MEMBER);
-            stored(MEMBER, OWNER, SettlementStatus.COMPLETED);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
             groupServiceAnswers(caller);
-            SettlementResponse updated = completed();
-            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
-                    .thenReturn(new StatusChange(updated, false));
+            SettlementResponse updated = changes(SettlementStatus.CLAIMED, false);
 
-            assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller)
-                    .getStatus()).isEqualTo(SettlementStatus.COMPLETED);
-            // Marking it as paid again notifies nobody a second time
+            assertThat(accessService.claimPayment(SETTLEMENT_ID, caller)).isSameAs(updated);
+            verifyNoInteractions(notificationClient);
+        }
+
+        // ----- CLAIMED -> SETTLED, by the receiver -----
+
+        @Test
+        void theReceiverConfirmsAndNobodyIsNotified() {
+            Caller caller = caller(OTHER_MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
+            groupServiceAnswers(caller);
+            SettlementResponse updated = changes(SettlementStatus.SETTLED, true);
+
+            assertThat(accessService.confirmPayment(SETTLEMENT_ID, caller)).isSameAs(updated);
+
+            InOrder order = inOrder(groupClient, settlementService);
+            order.verify(groupClient).getGroup(GROUP, caller.token());
+            order.verify(settlementService).changeStatus(SETTLEMENT_ID, SettlementStatus.SETTLED);
             verifyNoInteractions(notificationClient);
         }
 
         @Test
-        void cancelledSettlementStaysRejectedForAMember() {
+        void thePayerCannotConfirmAndNothingChanges() {
             Caller caller = caller(MEMBER);
-            stored(MEMBER, OWNER, SettlementStatus.CANCELLED);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
             groupServiceAnswers(caller);
-            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
-                    .thenThrow(new IllegalArgumentException("A cancelled settlement cannot be marked as COMPLETED"));
+
+            assertThatThrownBy(() -> accessService.confirmPayment(SETTLEMENT_ID, caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the receiver can confirm this payment");
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
+        }
+
+        // ----- CLAIMED -> CANCELLED, by the receiver -----
+
+        @Test
+        void theReceiverCancelsAndThePayerIsNotifiedAfterTheChange() {
+            Caller caller = caller(OTHER_MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
+            groupServiceAnswers(caller);
+            SettlementResponse updated = changes(SettlementStatus.CANCELLED, true);
+
+            assertThat(accessService.cancelPayment(SETTLEMENT_ID, caller)).isSameAs(updated);
+
+            InOrder order = inOrder(groupClient, settlementService, notificationClient);
+            order.verify(groupClient).getGroup(GROUP, caller.token());
+            order.verify(settlementService).changeStatus(SETTLEMENT_ID, SettlementStatus.CANCELLED);
+            order.verify(notificationClient).paymentCancelled(updated, group(), caller);
+            verify(notificationClient, never()).paymentClaimed(any(), any(), any());
+        }
+
+        @Test
+        void thePayerCannotCancelAndNothingChanges() {
+            Caller caller = caller(MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
+            groupServiceAnswers(caller);
+
+            assertThatThrownBy(() -> accessService.cancelPayment(SETTLEMENT_ID, caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the receiver can cancel this payment");
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
+        }
+
+        @Test
+        void aRepeatedCancellationNotifiesNobodyASecondTime() {
+            Caller caller = caller(OTHER_MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CANCELLED);
+            groupServiceAnswers(caller);
+            changes(SettlementStatus.CANCELLED, false);
+
+            accessService.cancelPayment(SETTLEMENT_ID, caller);
+
+            verifyNoInteractions(notificationClient);
+        }
+
+        // ----- who else may not, and what else is refused -----
+
+        // Not even the group's owner may, when the payment is between two other members
+        @Test
+        void memberWhoIsNeitherPayerNorReceiverIsRefusedEveryMoveAndNothingChanges() {
+            Caller caller = caller(OWNER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
+            groupServiceAnswers(caller);
+
+            assertThatThrownBy(() -> accessService.claimPayment(SETTLEMENT_ID, caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the payer can mark this payment as paid");
+            assertThatThrownBy(() -> accessService.confirmPayment(SETTLEMENT_ID, caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the receiver can confirm this payment");
+            assertThatThrownBy(() -> accessService.cancelPayment(SETTLEMENT_ID, caller))
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the receiver can cancel this payment");
+            verify(settlementService, never()).changeStatus(any(), any());
+            verifyNoInteractions(notificationClient);
+        }
+
+        @Test
+        void aMoveTheStatusDoesNotAllowIsAConflictAndNotifiesNobody() {
+            Caller caller = caller(OTHER_MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CANCELLED);
+            groupServiceAnswers(caller);
+            SettlementStateConflictException conflict = new SettlementStateConflictException(
+                    "This payment was cancelled, so it can't be confirmed as received.");
+            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.SETTLED)).thenThrow(conflict);
+
+            assertThatThrownBy(() -> accessService.confirmPayment(SETTLEMENT_ID, caller)).isSameAs(conflict);
+            verifyNoInteractions(notificationClient);
+        }
+
+        @Test
+        void aClaimOfACancelledAttemptIsAConflictAndNotifiesNobody() {
+            Caller caller = caller(MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CANCELLED);
+            groupServiceAnswers(caller);
+            SettlementStateConflictException conflict = new SettlementStateConflictException(
+                    "This payment was cancelled, so it can't be marked as paid.");
+            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.CLAIMED)).thenThrow(conflict);
+
+            assertThatThrownBy(() -> accessService.claimPayment(SETTLEMENT_ID, caller)).isSameAs(conflict);
+            verifyNoInteractions(notificationClient);
+        }
+
+        // ----- the older PATCH .../status?status= route -----
+
+        @Test
+        void completedFromAnOlderClientMeansSettledAndIsForTheReceiver() {
+            Caller caller = caller(OTHER_MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
+            groupServiceAnswers(caller);
+            SettlementResponse updated = changes(SettlementStatus.SETTLED, true);
+
+            assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
+                    .isSameAs(updated);
+            verify(settlementService, never()).changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
+            verifyNoInteractions(notificationClient);
+        }
+
+        @Test
+        void claimedThroughTheOlderRouteNotifiesTheReceiver() {
+            Caller caller = caller(MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
+            groupServiceAnswers(caller);
+            SettlementResponse updated = changes(SettlementStatus.CLAIMED, true);
+
+            assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.CLAIMED, caller))
+                    .isSameAs(updated);
+            verify(notificationClient).paymentClaimed(updated, group(), caller);
+        }
+
+        @Test
+        void cancelledThroughTheOlderRouteNotifiesThePayer() {
+            Caller caller = caller(OTHER_MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
+            groupServiceAnswers(caller);
+            SettlementResponse updated = changes(SettlementStatus.CANCELLED, true);
+
+            assertThat(accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.CANCELLED, caller))
+                    .isSameAs(updated);
+            verify(notificationClient).paymentCancelled(updated, group(), caller);
+        }
+
+        @Test
+        void completedFromThePayerIsRefusedLikeAConfirmation() {
+            Caller caller = caller(MEMBER);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.CLAIMED);
+            groupServiceAnswers(caller);
 
             assertThatThrownBy(() ->
                     accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("A cancelled settlement cannot be marked as COMPLETED");
+                    .isInstanceOf(OperationNotPermittedException.class)
+                    .hasMessage("Only the receiver can confirm this payment");
+            verify(settlementService, never()).changeStatus(any(), any());
             verifyNoInteractions(notificationClient);
         }
 
+        // The requested status is checked before the settlement is even looked up
         @Test
-        void statusRulesStillApplyForAMember() {
-            Caller caller = caller(MEMBER);
-            stored(MEMBER, OWNER, SettlementStatus.PENDING);
-            groupServiceAnswers(caller);
-            when(settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.CANCELLED))
-                    .thenThrow(new IllegalArgumentException("A settlement can only be marked as COMPLETED"));
-
+        void pendingIsRefusedBeforeAnythingElse() {
             assertThatThrownBy(() ->
-                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.CANCELLED, caller))
+                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.PENDING, caller(MEMBER)))
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("A settlement can only be marked as COMPLETED");
+                    .hasMessage("A settlement can only be marked as CLAIMED, SETTLED or CANCELLED");
+            verifyNoInteractions(settlementService, groupClient, notificationClient);
         }
 
         @Test
-        void nonMemberGetsSettlementNotFoundAndNothingChanges() {
+        void aMissingStatusIsRefusedBeforeAnythingElse() {
+            assertThatThrownBy(() ->
+                    accessService.updateSettlementStatus(SETTLEMENT_ID, null, caller(MEMBER)))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Settlement status is required");
+            verifyNoInteractions(settlementService, groupClient, notificationClient);
+        }
+
+        // ----- membership, as for every other read -----
+
+        @ParameterizedTest
+        @EnumSource(value = SettlementStatus.class, names = {"CLAIMED", "SETTLED", "CANCELLED"})
+        void nonMemberGetsSettlementNotFoundAndNothingChanges(SettlementStatus target) {
             Caller caller = caller(OUTSIDER);
-            stored(MEMBER, OWNER, SettlementStatus.PENDING);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
             groupServiceAnswers(caller);
 
-            assertThatThrownBy(() ->
-                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
+            assertThatThrownBy(() -> accessService.updateSettlementStatus(SETTLEMENT_ID, target, caller))
                     .isInstanceOf(SettlementNotFoundException.class)
                     .hasMessage("Settlement not found");
             verify(settlementService, never()).changeStatus(any(), any());
@@ -506,11 +685,10 @@ class SettlementAccessServiceTest {
         @Test
         void groupHiddenByGroupServiceGivesSettlementNotFoundAndNothingChanges() {
             Caller caller = caller(OUTSIDER);
-            stored(MEMBER, OWNER, SettlementStatus.PENDING);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
             when(groupClient.getGroup(GROUP, caller.token())).thenThrow(new GroupNotAccessibleException());
 
-            assertThatThrownBy(() ->
-                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
+            assertThatThrownBy(() -> accessService.claimPayment(SETTLEMENT_ID, caller))
                     .isInstanceOf(SettlementNotFoundException.class);
             verify(settlementService, never()).changeStatus(any(), any());
             verifyNoInteractions(notificationClient);
@@ -520,8 +698,7 @@ class SettlementAccessServiceTest {
         void legacySettlementIsNotFoundWithoutAskingGroupService() {
             when(settlementService.getSettlementById(SETTLEMENT_ID)).thenReturn(foundSettlement(LEGACY_GROUP));
 
-            assertThatThrownBy(() ->
-                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller(MEMBER)))
+            assertThatThrownBy(() -> accessService.claimPayment(SETTLEMENT_ID, caller(MEMBER)))
                     .isInstanceOf(SettlementNotFoundException.class);
             verifyNoInteractions(groupClient);
             verify(settlementService, never()).changeStatus(any(), any());
@@ -533,8 +710,7 @@ class SettlementAccessServiceTest {
             when(settlementService.getSettlementById(SETTLEMENT_ID))
                     .thenThrow(new SettlementNotFoundException("Settlement not found"));
 
-            assertThatThrownBy(() ->
-                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller(MEMBER)))
+            assertThatThrownBy(() -> accessService.confirmPayment(SETTLEMENT_ID, caller(OTHER_MEMBER)))
                     .isInstanceOf(SettlementNotFoundException.class);
             verifyNoInteractions(groupClient);
             verify(settlementService, never()).changeStatus(any(), any());
@@ -544,11 +720,10 @@ class SettlementAccessServiceTest {
         @Test
         void groupServiceFailureStopsTheUpdate() {
             Caller caller = caller(MEMBER);
-            stored(MEMBER, OWNER, SettlementStatus.PENDING);
+            stored(MEMBER, OTHER_MEMBER, SettlementStatus.PENDING);
             when(groupClient.getGroup(GROUP, caller.token())).thenThrow(new GroupServiceUnavailableException());
 
-            assertThatThrownBy(() ->
-                    accessService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED, caller))
+            assertThatThrownBy(() -> accessService.claimPayment(SETTLEMENT_ID, caller))
                     .isInstanceOf(GroupServiceUnavailableException.class);
             verify(settlementService, never()).changeStatus(any(), any());
             verifyNoInteractions(notificationClient);

@@ -38,6 +38,9 @@ export default function ExpensesLayout() {
       // Everyone is called by name; the current user is "You". Someone who has left the group
       // still appears in old expenses, but group-service no longer knows their name.
       nameFor: (userId) => (lower(userId) === myId ? 'You' : (names.get(lower(userId)) ?? 'Former member')),
+      // The person's own name, also for the current user (for messages other people read, like chat)
+      fullNameFor: (userId) =>
+        names.get(lower(userId)) ?? (lower(userId) === myId && session.name ? session.name : 'Former member'),
     };
   }, [group, session, base]);
 

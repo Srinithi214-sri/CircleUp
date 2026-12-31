@@ -20,7 +20,8 @@ import com.example.chat.websocket.WebSocketSessionRegistry;
  * Listens to group-service's Valkey stream (circleup:group-events) to evict caches
  * and immediately revoke live WebSocket subscriptions when members are removed or groups deleted.
  * It also writes the small lines in the chat: who joined, left or was removed, and calls starting and ending
- * (CALL_STARTED and CALL_ENDED come from call-service).
+ * (CALL_STARTED and CALL_ENDED come from call-service), and marks an expense's chat card as deleted
+ * (EXPENSE_DELETED comes from expense-service).
  */
 @Component
 public class GroupEventListener implements StreamListener<String, MapRecord<String, String, String>> {
@@ -74,12 +75,29 @@ public class GroupEventListener implements StreamListener<String, MapRecord<Stri
         } catch (IllegalArgumentException | NullPointerException exception) {
             log.error("Skipping malformed group event: {}", fields, exception);
         }
+        markExpenseDeleted(fields);
         writeLine(message);
 
         try {
             redis.opsForStream().acknowledge(CONSUMER_GROUP, message);
         } catch (RuntimeException exception) {
             log.warn("Could not acknowledge group event {}: {}", message.getId(), exception.getMessage());
+        }
+    }
+
+    /** EXPENSE_DELETED: the expense's card stays in the chat, now saying it was deleted, and updates live. */
+    private void markExpenseDeleted(Map<String, String> fields) {
+        if (!"EXPENSE_DELETED".equals(fields.get("type"))) {
+            return;
+        }
+        try {
+            UUID groupId = UUID.fromString(fields.get("groupId"));
+            UUID expenseId = UUID.fromString(fields.get("expenseId"));
+            // Same id as the card already shown, so open chats replace it in place
+            messages.markExpenseDeleted(groupId, expenseId)
+                    .ifPresent(updated -> messagingTemplate.convertAndSend("/topic/groups/" + groupId, updated));
+        } catch (RuntimeException exception) {
+            log.error("Could not mark the chat card of deleted expense {}", fields, exception);
         }
     }
 

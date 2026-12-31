@@ -12,6 +12,8 @@ import com.example.circleup.grpc.ChatMessageNotificationRequest;
 import com.example.circleup.grpc.ExpenseCreatedRequest;
 import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
+import com.example.circleup.grpc.PaymentCancelledRequest;
+import com.example.circleup.grpc.PaymentClaimedRequest;
 import com.example.circleup.grpc.PaymentCompletedRequest;
 import com.example.circleup.grpc.SendNotificationReply;
 import com.example.circleup.grpc.SendNotificationRequest;
@@ -111,6 +113,53 @@ public class NotificationSenderEndpoint extends NotificationSenderGrpc.Notificat
         observer.onCompleted();
     }
 
+    //The debtor says they paid: only the creditor reads "Arun says they paid you \u20B9250".
+    //The debtor must be the caller, so nobody can claim a payment on someone else's behalf.
+    @Override
+    public void paymentClaimed(PaymentClaimedRequest request, StreamObserver<SendNotificationReply> observer) {
+        UUID settlementId = parseId("settlement_id", request.getSettlementId());
+        UUID groupId = parseId("group_id", request.getGroupId());
+        UUID paidBy = parseId("paid_by", request.getPaidBy());
+        UUID paidTo = parseId("paid_to", request.getPaidTo());
+        requireValidPayment(paidBy, paidTo, request.getAmountCents());
+        if (!paidBy.equals(CurrentUser.id())) {
+            throw Status.PERMISSION_DENIED.withDescription("paid_by must be the caller").asRuntimeException();
+        }
+
+        String message = nameOrDefault(request.getPayerName(), "A member") + " says they paid you "
+                + rupees(request.getAmountCents()) + ".";
+
+        int count = notificationService.notifyEach(groupId, paidBy, NotificationType.PAYMENT.name(),
+                settlementId, memberId -> memberId.equals(paidTo) ? message : null);
+
+        observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(count).build());
+        observer.onCompleted();
+    }
+
+    //The creditor did not confirm a claimed payment: only the debtor reads
+    //"Priya did not confirm your payment of \u20B9250. Please verify the payment and try again."
+    //The creditor must be the caller, so only they can reject a payment made to them.
+    @Override
+    public void paymentCancelled(PaymentCancelledRequest request, StreamObserver<SendNotificationReply> observer) {
+        UUID settlementId = parseId("settlement_id", request.getSettlementId());
+        UUID groupId = parseId("group_id", request.getGroupId());
+        UUID paidBy = parseId("paid_by", request.getPaidBy());
+        UUID paidTo = parseId("paid_to", request.getPaidTo());
+        requireValidPayment(paidBy, paidTo, request.getAmountCents());
+        if (!paidTo.equals(CurrentUser.id())) {
+            throw Status.PERMISSION_DENIED.withDescription("paid_to must be the caller").asRuntimeException();
+        }
+
+        String message = nameOrDefault(request.getReceiverName(), "A member") + " did not confirm your payment of "
+                + rupees(request.getAmountCents()) + ". Please verify the payment and try again.";
+
+        int count = notificationService.notifyEach(groupId, paidTo, NotificationType.PAYMENT.name(),
+                settlementId, memberId -> memberId.equals(paidBy) ? message : null);
+
+        observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(count).build());
+        observer.onCompleted();
+    }
+
     //Chat unread counts & previews now live directly on each group row in chat-service.
     //Validate the request and return 0 without creating general bell notifications.
     @Override
@@ -126,6 +175,18 @@ public class NotificationSenderEndpoint extends NotificationSenderGrpc.Notificat
         }
         observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(0).build());
         observer.onCompleted();
+    }
+
+    private static void requireValidPayment(UUID paidBy, UUID paidTo, long amountCents) {
+        if (paidBy.equals(paidTo) || amountCents <= 0) {
+            throw invalid("paid_by and paid_to must differ and amount_cents must be positive");
+        }
+    }
+
+    //\u20B9250 for whole rupees, \u20B9250.50 otherwise
+    private static String rupees(long amountCents) {
+        BigDecimal amount = BigDecimal.valueOf(amountCents, 2);
+        return "\u20B9" + (amountCents % 100 == 0 ? amount.setScale(0).toPlainString() : amount.toPlainString());
     }
 
     //Names come from group-service through the caller; a long one is cut so every message fits
