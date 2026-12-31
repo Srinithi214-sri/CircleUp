@@ -26,7 +26,7 @@ CREATE INDEX idx_group_invites_expires ON group_invites (expires_at);
 -- deleted once Valkey has the message, so nothing is lost while Valkey is down (see OutboxRelay).
 CREATE TABLE outbox_events (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    event_id   uuid NOT NULL UNIQUE,
+    message_id uuid NOT NULL UNIQUE,
     stream     varchar(100) NOT NULL,
     fields     text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()

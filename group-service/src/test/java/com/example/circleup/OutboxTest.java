@@ -60,7 +60,7 @@ class OutboxTest extends IntegrationTest {
 
 		List<Map<String, String>> sent = sent(2);
 		assertThat(sent).extracting(message -> message.get("n")).containsExactly("1", "2");
-		assertThat(sent).extracting(message -> message.get("eventId")).doesNotContainNull().doesNotHaveDuplicates();
+		assertThat(sent).extracting(message -> message.get("messageId")).doesNotContainNull().doesNotHaveDuplicates();
 		assertThat(waiting()).isZero();
 	}
 

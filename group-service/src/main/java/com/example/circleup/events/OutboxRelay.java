@@ -17,7 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 //stay in the table, and go out in the right order once it is back.
 //
 //A message can be sent twice (if this service stops right after sending, before the row is deleted), but is
-//never lost. Readers recognise a repeat by its eventId.
+//never lost. Readers recognise a repeat by its messageId.
 @Component
 public class OutboxRelay {
 

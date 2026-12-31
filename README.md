@@ -135,7 +135,7 @@ gRPC is for asking another service something and waiting for the answer. For "th
 
 The fields are a contract between services, like a `.proto` file. To react to group events in your service (for example, to delete a group's events or expenses), copy `events/GroupEventListener` and `events/GroupEventsConfiguration` from the notification service, add `spring-boot-starter-data-redis`, and use your own consumer group name. Valkey remembers what each consumer group has read, so a service that was down catches up when it starts again.
 
-An event is lost if Valkey is down at the moment it is published. The group is still deleted; other services find out when they next ask the group service about it and get `NOT_FOUND`.
+The group service never loses an event when Valkey is down: it saves the event in its own database together with the change (an *outbox*), and sends it once Valkey is back. So an event can arrive a little late, and in rare cases twice. Each one has a `messageId`; if handling an event twice would do harm, remember the ids you have handled.
 
 # Authentication Service
 

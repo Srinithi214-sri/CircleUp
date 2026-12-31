@@ -26,13 +26,13 @@ public class Outbox {
     }
 
     //Call this inside the transaction that makes the change.
-    //The message also gets an eventId: it can arrive twice, and that is how a reader notices.
+    //The message also gets an messageId: it can arrive twice, and that is how a reader notices.
     public void add(String stream, Map<String, String> fields) {
-        UUID eventId = UUID.randomUUID();
+        UUID messageId = UUID.randomUUID();
         Map<String, String> message = new HashMap<>(fields);
-        message.put("eventId", eventId.toString());
-        jdbc.sql("insert into outbox_events (event_id, stream, fields) values (?, ?, ?)")
-                .params(eventId, stream, json.writeValueAsString(message))
+        message.put("messageId", messageId.toString());
+        jdbc.sql("insert into outbox_events (message_id, stream, fields) values (?, ?, ?)")
+                .params(messageId, stream, json.writeValueAsString(message))
                 .update();
     }
 }

@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 //                             removedBy = who removed them ("" if they left)
 //  type    = ROLE_CHANGED     userId = whose role changed, name = their name, role = OWNER, ADMIN or MEMBER
 //                             (a new OWNER means the actor handed the group over)
-//  eventId = different for every message. The same message can arrive twice: skip an eventId you have handled.
+//  messageId = different for every message. The same message can arrive twice: skip a messageId you have handled.
 //A name is "" when it is not known.
 //
 //@EventListener: every method runs straight away, inside the transaction that makes the change, and only puts
