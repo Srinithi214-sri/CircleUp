@@ -23,6 +23,7 @@ const {
   applyMessageEdit,
   applyPollUpdate,
   applyReceiptUpdate,
+  clearGroupUnread,
   computeMessageDeliveryStatus,
   countUnreadGroups,
   formatTypingText,
@@ -33,6 +34,7 @@ const {
   sortCirclesByLatestMessage,
   unreadChatNotificationsForGroup,
   unreadCountByGroup,
+  unreadNotificationsForGroup,
 } = await import('./chatUtils.js');
 const { createChatSocket, nextBackoffMs } = await import('./chatSocket.js');
 
@@ -199,6 +201,15 @@ describe('chat utilities', () => {
     ];
     assert.deepEqual(unreadCountByGroup(items), { g1: 2, g2: 1 });
     assert.deepEqual(unreadChatNotificationsForGroup(items, 'G1').map((n) => n.id), ['1', '2']);
+
+    const bell = [
+      { id: 'a', type: 'EVENT', groupId: 'G1', read: false },
+      { id: 'b', type: 'EXPENSE', groupId: 'g1', read: false },
+      { id: 'c', type: 'EVENT', groupId: 'g1', read: true },
+      { id: 'd', type: 'EVENT', groupId: 'g2', read: false },
+    ];
+    assert.deepEqual(unreadNotificationsForGroup(bell, 'g1').map((n) => n.id), ['a', 'b']);
+    assert.deepEqual(unreadNotificationsForGroup(null, 'g1'), []);
   });
 
   it('formats sidebar message previews', () => {
@@ -245,6 +256,19 @@ describe('chat utilities', () => {
     // Sort puts G2 (11:00) before G1 (10:00) and G3 (no messages) last.
     const sorted = sortCirclesByLatestMessage([{ groupId: 'G3' }, { groupId: 'G1' }, { groupId: 'G2' }], initial);
     assert.deepEqual(sorted.map((c) => c.groupId), ['G2', 'G1', 'G3']);
+
+    // A circle joined after those messages starts at the top, and drops once another gets a newer message.
+    const withNew = [
+      { groupId: 'G1', joinedAt: '2026-12-01T10:00:00Z' },
+      { groupId: 'G2', joinedAt: '2026-12-01T10:00:00Z' },
+      { groupId: 'G3', joinedAt: '2026-12-30T11:30:00Z' },
+    ];
+    assert.deepEqual(sortCirclesByLatestMessage(withNew, initial).map((c) => c.groupId), ['G3', 'G2', 'G1']);
+    const afterG1 = applyGroupMessageSummary(initial, {
+      groupId: 'G1',
+      lastMessage: { id: 22, senderId: 'other', content: 'hey', createdAt: '2026-12-30T12:00:00Z' },
+    }, { myId: 'me' });
+    assert.deepEqual(sortCirclesByLatestMessage(withNew, afterG1).map((c) => c.groupId), ['G1', 'G3', 'G2']);
     assert.equal(countUnreadGroups([{ groupId: 'G1' }, { groupId: 'G2' }], initial), 1);
 
     // Incoming message in G2 while viewing G1 increments G2 unread count.
@@ -268,6 +292,15 @@ describe('chat utilities', () => {
     const afterRead = applyGroupReadSummary(afterEdit, 'G2', 21);
     assert.equal(afterRead.g2.unreadCount, 0);
     assert.equal(afterRead.g2.lastReadMessageId, 21);
+
+    // Your own message is the latest: reading up to the last one from someone else still clears the badge.
+    const mineLast = indexSummaries([{ groupId: 'G4', lastMessage: { id: 54, senderId: 'me' }, unreadCount: 3 }]);
+    assert.equal(applyGroupReadSummary(mineLast, 'G4', 53, { myId: 'ME' }).g4.unreadCount, 0);
+
+    // Opening a circle clears only its own badge.
+    assert.equal(clearGroupUnread(afterG2, 'G1').g1.unreadCount, 0);
+    assert.equal(clearGroupUnread(afterG2, 'G1').g2.unreadCount, 1);
+    assert.equal(clearGroupUnread(afterRead, 'G2'), afterRead);
   });
 
   it('applies MESSAGE_EDITED, MESSAGE_DELETED, ack reconciliation, delivery status, and typing text', () => {
@@ -304,7 +337,18 @@ describe('chat utilities', () => {
     const members = [{ userId: 'me' }, { userId: 'bob' }, { userId: 'carol' }];
     assert.equal(
       computeMessageDeliveryStatus({ id: 10 }, [{ userId: 'bob', lastDeliveredMessageId: 10, lastReadMessageId: 10 }], 'me', members),
-      'delivered',
+      'saved',
+    );
+    // Carol joined after the message was sent, so only Bob counts.
+    const carolJoinedLater = [{ userId: 'me' }, { userId: 'bob' }, { userId: 'carol', joinedAt: '2026-12-30T12:00:00Z' }];
+    assert.equal(
+      computeMessageDeliveryStatus(
+        { id: 10, createdAt: '2026-12-30T11:00:00Z' },
+        [{ userId: 'bob', lastDeliveredMessageId: 10, lastReadMessageId: 10 }],
+        'me',
+        carolJoinedLater,
+      ),
+      'read',
     );
     assert.equal(
       computeMessageDeliveryStatus(

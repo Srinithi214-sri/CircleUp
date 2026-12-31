@@ -29,14 +29,14 @@ public interface GroupRepository extends JpaRepository<Groups, UUID> {
     @Query("select g from Groups g where g.groupId = :groupId")
     Optional<Groups> findByIdForUpdate(@Param("groupId") UUID groupId);
 
-    //One page of the user's groups, as short summaries (without the member lists).
+    //One page of the user's groups, newest first, as short summaries (without the member lists).
     //"select new" fills a GroupSummary straight from the query; size(g.members) counts the members in the database.
     @Query(value = """
             select new com.example.circleup.dto.GroupSummary(
-                g.groupId, g.groupName, g.groupDescription, me.role, size(g.members))
+                g.groupId, g.groupName, g.groupDescription, me.role, size(g.members), me.joinedAt)
             from Groups g join g.members me
             where me.userId = :userId
-            order by g.groupName, g.groupId
+            order by me.joinedAt desc, g.groupId
             """,
             countQuery = "select count(me) from GroupMember me where me.userId = :userId")
     Page<GroupSummary> findSummariesForMember(@Param("userId") UUID userId, Pageable pageable);

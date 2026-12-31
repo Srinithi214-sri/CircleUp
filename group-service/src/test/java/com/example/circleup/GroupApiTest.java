@@ -96,14 +96,15 @@ class GroupApiTest extends IntegrationTest {
 		String a = createGroup("A");
 		String c = createGroup("C");
 
-		//Sorted by name
+		//The group you joined last comes first
 		mockMvc.perform(as(owner, get("/groups?size=2")))
-				.andExpect(jsonPath("$.items[*].groupId", contains(a, b)))
+				.andExpect(jsonPath("$.items[*].groupId", contains(c, a)))
+				.andExpect(jsonPath("$.items[0].joinedAt").isNotEmpty())
 				.andExpect(jsonPath("$.page").value(0))
 				.andExpect(jsonPath("$.totalItems").value(3))
 				.andExpect(jsonPath("$.totalPages").value(2));
 		mockMvc.perform(as(owner, get("/groups?size=2&page=1")))
-				.andExpect(jsonPath("$.items[*].groupId", contains(c)));
+				.andExpect(jsonPath("$.items[*].groupId", contains(b)));
 
 		mockMvc.perform(as(owner, get("/groups?size=0"))).andExpect(status().isBadRequest());
 		mockMvc.perform(as(owner, get("/groups?size=51"))).andExpect(status().isBadRequest());

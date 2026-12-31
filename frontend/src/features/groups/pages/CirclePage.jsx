@@ -212,7 +212,6 @@ function CirclePage({ groupId }) {
           subscribeGroup={subscribeGroup}
           liveStatus={liveStatus}
           onGroupRead={markSummaryRead}
-          notifications={notifications}
           planEventOpen={planEventOpen}
           onPlanEvent={openPlanEvent}
           onClosePlanEvent={() => setPlanEventOpen(false)}

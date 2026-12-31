@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router';
 import { logout } from '../../api.js';
 import { readSession } from '../../auth.js';
-import { getChatSummaries } from '../chat/api.js';
+import { getChatSummaries, markGroupDelivered } from '../chat/api.js';
 import { createChatSocket } from '../chat/chatSocket.js';
 import {
   applyGroupMessageSummary,
   applyGroupReadSummary,
+  clearGroupUnread,
   indexSummaries,
+  unreadNotificationsForGroup,
 } from '../chat/chatUtils.js';
 import '../chat/chat.css';
 import NotificationsPanel from '../notifications/NotificationsPanel.jsx';
@@ -17,7 +19,7 @@ import { CreateCircleDialog } from './components/CircleDialogs.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import { describeError } from './errors.js';
 import { lower } from './format.js';
-import { useLoad } from './hooks.js';
+import { useLoad, usePageVisible } from './hooks.js';
 import './groups.css';
 
 // The frame of concept A: the blue sidebar with your circles on the left, the open circle on the right.
@@ -48,6 +50,21 @@ export default function GroupsLayout() {
     [circles.data?.items],
   );
 
+  // The second tick: this device has the message, even though its chat isn't open.
+  // The open chat reports its own messages (GroupChatPanel).
+  const deliveredRef = useRef({});
+  const reportDelivered = useCallback((targetGroupId, messageId) => {
+    const key = lower(targetGroupId);
+    const id = Number(messageId ?? 0);
+    const before = deliveredRef.current[key] ?? 0;
+    // Another tab may have logged in as someone else: don't report in their name
+    if (id <= before || lower(readSession()?.userId) !== lower(session?.userId)) return;
+    deliveredRef.current[key] = id;
+    markGroupDelivered(targetGroupId, id).catch(() => {
+      if (deliveredRef.current[key] === id) deliveredRef.current[key] = before;
+    });
+  }, [session?.userId]);
+
   const refreshSummaries = useCallback(async () => {
     const ids = groupIdsKey ? groupIdsKey.split(',').filter(Boolean) : [];
     if (ids.length === 0) {
@@ -56,11 +73,21 @@ export default function GroupsLayout() {
     }
     try {
       const list = await getChatSummaries(ids);
-      setSummaries(indexSummaries(list));
+      const fresh = indexSummaries(list);
+      // Keep anything read while this request was on its way
+      setSummaries((prev) => Object.entries(fresh).reduce((next, [key, { groupId: id, lastReadMessageId }]) => {
+        const readHere = prev[key]?.lastReadMessageId ?? 0;
+        return readHere > lastReadMessageId
+          ? applyGroupReadSummary(next, id, readHere, { myId: session?.userId })
+          : next;
+      }, fresh));
+      for (const { groupId: id, lastMessage, unreadCount } of Object.values(fresh)) {
+        if (unreadCount > 0) reportDelivered(id, lastMessage?.id);
+      }
     } catch {
       // Non-fatal: will retry on next reconnect
     }
-  }, [groupIdsKey]);
+  }, [groupIdsKey, reportDelivered, session?.userId]);
 
   useEffect(() => {
     refreshSummaries();
@@ -74,7 +101,7 @@ export default function GroupsLayout() {
     channel.onmessage = (event) => {
       const data = event?.data;
       if (!data?.groupId || lower(data.userId) !== lower(session?.userId)) return;
-      setSummaries((prev) => applyGroupReadSummary(prev, data.groupId, data.lastReadMessageId));
+      setSummaries((prev) => applyGroupReadSummary(prev, data.groupId, data.lastReadMessageId, { myId: session?.userId }));
     };
     return () => {
       channel.close();
@@ -84,7 +111,7 @@ export default function GroupsLayout() {
 
   const markSummaryRead = useCallback((targetGroupId, lastReadMessageId) => {
     if (!targetGroupId || !lastReadMessageId) return;
-    setSummaries((prev) => applyGroupReadSummary(prev, targetGroupId, lastReadMessageId));
+    setSummaries((prev) => applyGroupReadSummary(prev, targetGroupId, lastReadMessageId, { myId: session?.userId }));
     try {
       readChannelRef.current?.postMessage({
         userId: session?.userId,
@@ -122,12 +149,22 @@ export default function GroupsLayout() {
           activeGroupId: activeGroupRef.current,
           pageVisible: document.visibilityState !== 'hidden',
         }));
+        const fromMe = lower(event.senderId) === lower(session?.userId);
+        if (!fromMe && lower(event.groupId) !== lower(activeGroupRef.current)) {
+          reportDelivered(event.groupId, event.lastMessage?.id);
+        }
       } else if (event.type === 'GROUP_READ_UPDATED') {
-        setSummaries((prev) => applyGroupReadSummary(prev, event.groupId, event.lastReadMessageId));
+        setSummaries((prev) => applyGroupReadSummary(prev, event.groupId, event.lastReadMessageId, { myId: session?.userId }));
       }
     });
     return () => chatSocket.setSummaryListener(null);
-  }, [chatSocket, session?.userId]);
+  }, [chatSocket, session?.userId, reportDelivered]);
+
+  // Opening a circle, or coming back to its tab, removes its badge straight away
+  const pageVisible = usePageVisible();
+  useEffect(() => {
+    if (groupId && pageVisible) setSummaries((prev) => clearGroupUnread(prev, groupId));
+  }, [groupId, pageVisible, summaries]);
 
   // Re-fetch authoritative unread counts & previews after STOMP reconnect.
   const prevChatStatusRef = useRef(chatStatus);
@@ -145,6 +182,22 @@ export default function GroupsLayout() {
       if (lower(endedGroupId) === lower(groupId)) navigate('/dashboard', { replace: true });
     },
   });
+
+  // Opening a circle also marks its notifications in the bell as read, and any that arrive while it's open.
+  // Each is tried once per visit: a refused one turns unread again, which would otherwise repeat forever.
+  const { items: noteItems, markRead: markNoteRead } = notifications;
+  const triedNotes = useRef(new Set());
+  useEffect(() => {
+    triedNotes.current.clear();
+  }, [groupId, pageVisible]);
+  useEffect(() => {
+    if (!groupId || !pageVisible) return;
+    for (const note of unreadNotificationsForGroup(noteItems, groupId)) {
+      if (triedNotes.current.has(note.id)) continue;
+      triedNotes.current.add(note.id);
+      markNoteRead(note);
+    }
+  }, [groupId, pageVisible, noteItems, markNoteRead]);
 
   const logOut = useCallback(async () => {
     socketRef.current?.disconnect();

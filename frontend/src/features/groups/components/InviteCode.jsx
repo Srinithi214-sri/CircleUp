@@ -1,40 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import Field from '../../../components/Field.jsx';
+import { COUNTRIES, countryOf, DEFAULT_COUNTRY, PHONE_ERROR, toPhoneNumberIn } from '../../../phone.js';
 import { cancelInvite, createInvite, getInvites } from '../api.js';
 import { CIRCLE_GONE, describeError, NOT_ALLOWED } from '../errors.js';
 import { useAction, useLoad } from '../hooks.js';
 import Dialog from './Dialog.jsx';
 
-// The same checks group-service makes, so most mistakes are caught before sending
+// The same check group-service makes, so most mistakes are caught before sending
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE = /^\+[1-9]\d{7,14}$/;
-const cleanPhone = (value) => value.replace(/[\s\-().]/g, '');
 
 const shortDate = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 // What WhatsApp or Messages opens with, ready to send
 const inviteMessage = (inviter, circleName, link) =>
   `${inviter} invited you to join ${circleName} on CircleUp. The link works once and expires in 7 days: ${link}`;
-
-// Copies text and says so for two seconds. The status is announced to screen readers too.
-function useCopy() {
-  const [copied, setCopied] = useState('');
-  useEffect(() => {
-    if (!copied) return undefined;
-    const timer = setTimeout(() => setCopied(''), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  async function copy(what, text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(what);
-    } catch {
-      setCopied('failed');
-    }
-  }
-  return { copied, copy };
-}
 
 const createErrors = { 403: NOT_ALLOWED, 404: CIRCLE_GONE };
 
@@ -93,80 +72,134 @@ function EmailInvite({ token, circle, onInvited }) {
   );
 }
 
-// Phone: group-service makes the link, and the inviter sends it from their own WhatsApp or Messages.
-// Whoever opens it first joins, so it should only go to that number.
-function PhoneInvite({ token, circle, inviterName, onInvited }) {
+// The country code in front of the phone number. Closed it shows only "IN +91"; the real <select> lies
+// invisibly on top, so the list, typing to search and screen readers work as the browser does them.
+function CountryPicker({ value, onChange }) {
+  return (
+    <span className="country-picker">
+      <span className="country-picker__shown" aria-hidden="true">
+        {value} {countryOf(value).code}
+        <svg className="country-picker__arrow" viewBox="0 0 12 8" width="10" height="7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M1.5 1.5 6 6l4.5-4.5" />
+        </svg>
+      </span>
+      <select className="country-picker__select" aria-label="Country code" value={value} onChange={(e) => onChange(e.target.value)}>
+        {COUNTRIES.map(({ iso, name, code }) => (
+          <option key={iso} value={iso}>{name} ({code})</option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+// Phone: the inviter sends the link from their own WhatsApp or Messages. Whoever opens it first joins,
+// so it should only go to that number.
+// The invite is only made when they press one of the three buttons. Typing a number, or looking at this
+// tab and leaving again, creates nothing, so "Waiting to join" never lists someone who wasn't invited.
+function PhoneInvite({ token, circle, inviterName, onInvited, cancelledId }) {
   const action = useAction();
-  const { copied, copy } = useCopy();
+  const [country, setCountry] = useState(DEFAULT_COUNTRY);
   const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
   const [invite, setInvite] = useState(null);
+  const [done, setDone] = useState('');
+  const [linkToCopy, setLinkToCopy] = useState('');
 
-  async function submit(event) {
-    event.preventDefault();
-    const clean = cleanPhone(phone);
-    if (!PHONE.test(clean)) {
-      setError(clean.startsWith('+')
-        ? 'That doesn’t look like a full phone number. Check the digits.'
-        : 'Start with + and the country code, like +91 98765 43210.');
+  function edit(change) {
+    change();
+    setError('');
+    setDone('');
+    setLinkToCopy('');
+    action.clearError();
+  }
+
+  async function send(how) {
+    const recipient = toPhoneNumberIn(country, phone);
+    if (!recipient) {
+      setError(country === 'IN' && !phone.trim().startsWith('+')
+        ? PHONE_ERROR
+        : 'That doesn’t look like a full phone number. Check the country and the digits.');
       return;
     }
     setError('');
-    let created;
-    if (await action.run(async () => { created = await createInvite(token, circle.groupId, { phone: clean }); })) {
-      setInvite(created);
+    setDone('');
+    setLinkToCopy('');
+
+    // Browsers only allow a new tab straight after a click, so it is opened before waiting for the link
+    const tab = how === 'whatsapp' ? window.open('', '_blank') : null;
+    if (tab) tab.opener = null;
+
+    // A second button for the same number reuses the link: making a new one would stop the first from working
+    let current = invite?.recipient === recipient && invite.inviteId !== cancelledId ? invite : null;
+    if (!current) {
+      const made = await action.run(async () => {
+        current = await createInvite(token, circle.groupId, { phone: recipient });
+      });
+      if (!made) {
+        tab?.close();
+        return;
+      }
+      setInvite(current);
       onInvited();
+    }
+
+    const message = encodeURIComponent(inviteMessage(inviterName, circle.groupName, current.link));
+    if (how === 'whatsapp') {
+      (tab ?? window).location.href = `https://wa.me/${recipient.slice(1)}?text=${message}`;
+      setDone(`WhatsApp opened for ${recipient}. Press send there.`);
+    } else if (how === 'text') {
+      window.location.href = `sms:${recipient}?&body=${message}`;
+      setDone(`Messages opened for ${recipient}. Press send there.`);
+    } else {
+      try {
+        await navigator.clipboard.writeText(current.link);
+        setDone(`Link copied. It works once, so send it only to ${recipient}.`);
+      } catch {
+        setDone('Couldn’t copy the link. Select it and copy it yourself:');
+        setLinkToCopy(current.link);
+      }
     }
   }
 
-  if (invite) {
-    const message = encodeURIComponent(inviteMessage(inviterName, circle.groupName, invite.link));
-    return (
-      <div className="invite-ready">
-        <p className="invite-ready__title">Link ready for {invite.recipient}</p>
-        <p className="invite-ready__text">Send it from your phone. It works once, so send it only to them.</p>
-        <div className="dialog__actions dialog__actions--start">
-          <a className="pill-button" href={`https://wa.me/${invite.recipient.slice(1)}?text=${message}`} target="_blank" rel="noopener noreferrer">
-            Send on WhatsApp
-          </a>
-          <a className="pill-button pill-button--outline" href={`sms:${invite.recipient}?&body=${message}`}>
-            Send as text
-          </a>
-          <button type="button" className="pill-button pill-button--outline" onClick={() => copy('link', invite.link)}>
-            {copied === 'link' ? 'Link copied' : 'Copy link'}
-          </button>
-        </div>
-        <span className="sr-only" role="status">
-          {copied === 'link' ? 'Invite link copied' : copied === 'failed' ? 'Couldn’t copy the link.' : ''}
-        </span>
-        <button type="button" className="text-button" onClick={() => { setInvite(null); setPhone(''); }}>
-          Invite another number
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <form className="dialog__form" onSubmit={submit} noValidate>
+    <form className="dialog__form" onSubmit={(e) => { e.preventDefault(); send('whatsapp'); }} noValidate>
       <Field
         id="invite-phone"
         label="Phone number"
         type="tel"
         value={phone}
-        onChange={(e) => setPhone(e.target.value)}
-        placeholder="+91 98765 43210"
+        onChange={(e) => edit(() => setPhone(e.target.value))}
+        placeholder={country === 'IN' ? '98765 43210' : 'Phone number'}
         maxLength={30}
         autoComplete="off"
         autoFocus
-        hint="With the country code. You’ll send the link from your own WhatsApp or Messages."
+        hint="You’ll send the link from your own WhatsApp or Messages."
         error={error || (action.error?.status === 400 ? action.error.message : '')}
-      />
+      >
+        {(input) => (
+          <div className="phone-field">
+            <CountryPicker value={country} onChange={(iso) => edit(() => setCountry(iso))} />
+            {input}
+          </div>
+        )}
+      </Field>
       {action.error && action.error.status !== 400 && (
         <p className="banner banner--error" role="alert">{describeError(action.error, createErrors)}</p>
       )}
-      <div className="dialog__actions">
-        <button type="submit" className="button button--small" disabled={action.busy}>
-          {action.busy ? 'Making link…' : 'Make invite link'}
+      <p className="sr-only" role="status">{done}</p>
+      {done && (
+        <div className="banner banner--info">
+          <span aria-hidden="true">{done}</span>
+          {linkToCopy && <span className="invite-link">{linkToCopy}</span>}
+        </div>
+      )}
+      <div className="dialog__actions dialog__actions--start">
+        <button type="submit" className="pill-button" disabled={action.busy}>Send on WhatsApp</button>
+        <button type="button" className="pill-button pill-button--outline" disabled={action.busy} onClick={() => send('text')}>
+          Send as text
+        </button>
+        <button type="button" className="pill-button pill-button--outline" disabled={action.busy} onClick={() => send('copy')}>
+          Copy link
         </button>
       </div>
     </form>
@@ -174,13 +207,16 @@ function PhoneInvite({ token, circle, inviterName, onInvited }) {
 }
 
 // Invites nobody has used yet. Cancelling one makes its link stop working.
-function OpenInvites({ token, circle, invites }) {
+function OpenInvites({ token, circle, invites, onCancelled }) {
   const action = useAction();
   const [cancelling, setCancelling] = useState(null);
 
   async function cancel(invite) {
     setCancelling(invite.inviteId);
-    if (await action.run(() => cancelInvite(token, circle.groupId, invite.inviteId))) invites.reload();
+    if (await action.run(() => cancelInvite(token, circle.groupId, invite.inviteId))) {
+      onCancelled(invite.inviteId);
+      invites.reload();
+    }
     setCancelling(null);
   }
 
@@ -224,6 +260,7 @@ function OpenInvites({ token, circle, invites }) {
 // may invite (group-service answers 403 to anyone else).
 export function InviteDialog({ open, onClose, token, circle, canSee, ownerName, inviterName }) {
   const [method, setMethod] = useState('email');
+  const [cancelledId, setCancelledId] = useState(null);
 
   const loadInvites = useCallback(
     () => (open && canSee ? getInvites(token, circle.groupId) : Promise.resolve(null)),
@@ -256,9 +293,15 @@ export function InviteDialog({ open, onClose, token, circle, canSee, ownerName, 
           {method === 'email' ? (
             <EmailInvite token={token} circle={circle} onInvited={invites.reload} />
           ) : (
-            <PhoneInvite token={token} circle={circle} inviterName={inviterName} onInvited={invites.reload} />
+            <PhoneInvite
+              token={token}
+              circle={circle}
+              inviterName={inviterName}
+              onInvited={invites.reload}
+              cancelledId={cancelledId}
+            />
           )}
-          <OpenInvites token={token} circle={circle} invites={invites} />
+          <OpenInvites token={token} circle={circle} invites={invites} onCancelled={setCancelledId} />
         </div>
       ) : (
         <p className="dialog__text">

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -53,15 +54,17 @@ class ReadReceiptServiceTest {
     }
 
     @Test
-    void markReadAdvancesBothReadAndDeliveredMonotonically() {
+    void markReadBroadcastsOnlyWhenTheWatermarkMoves() {
         ChatMessage m10 = msg(10L, groupId);
         ChatMessage m5 = msg(5L, groupId);
         when(messageRepository.findById(10L)).thenReturn(Optional.of(m10));
         when(messageRepository.findById(5L)).thenReturn(Optional.of(m5));
         ChatGroupReadState state = new ChatGroupReadState(groupId, user.userId());
+        state.advanceRead(10L, NOW);
         when(readStateRepository.findById(new ChatGroupReadStateId(groupId, user.userId())))
                 .thenReturn(Optional.of(state));
-        when(readStateRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(readStateRepository.advance(groupId, user.userId(), 10L, 10L, NOW)).thenReturn(1);
+        when(readStateRepository.advance(groupId, user.userId(), 5L, 5L, NOW)).thenReturn(0);
 
         ReadStateResponse first = service.markRead(groupId, 10L, user);
         assertThat(first.lastReadMessageId()).isEqualTo(10L);
@@ -73,6 +76,8 @@ class ReadReceiptServiceTest {
         ReadStateResponse regressed = service.markRead(groupId, 5L, user);
         assertThat(regressed.lastReadMessageId()).isEqualTo(10L);
         assertThat(regressed.lastDeliveredMessageId()).isEqualTo(10L);
+        verify(messagingTemplate, times(1)).convertAndSend(eq("/topic/groups/" + groupId),
+                any(ReadReceiptService.ReceiptBroadcastEvent.class));
     }
 
     @Test

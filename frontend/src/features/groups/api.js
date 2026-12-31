@@ -7,7 +7,7 @@ import { request } from '../../api.js';
 const parse = (text) => (text ? JSON.parse(text) : null);
 const id = (value) => encodeURIComponent(value);
 
-/** GET /groups?page&size: the circles you belong to, as { items: [{ groupId, groupName, groupDescription, myRole, memberCount }], totalItems }. size is 1 to 50. */
+/** GET /groups?page&size: the circles you belong to, as { items: [{ groupId, groupName, groupDescription, myRole, memberCount, joinedAt }], totalItems }, newest first. size is 1 to 50. */
 export async function getMyCircles(token) {
   return parse(await request('/groups?page=0&size=50', { token }));
 }

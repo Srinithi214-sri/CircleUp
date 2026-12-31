@@ -110,9 +110,10 @@ export function applyAck(messages = [], ack) {
 /**
  * Computes delivery state for the caller's own message using group read/delivered watermarks:
  * - 'sending':   optimistic client-side placeholder before server ack
- * - 'read':      ALL other group members have lastReadMessageId >= msg.id (white double tick)
- * - 'delivered': at least one other member received/read it, not yet read by all (grey double tick)
- * - 'saved':     reached the server, not yet delivered to any other member (single grey tick)
+ * - 'read':      ALL other group members have lastReadMessageId >= msg.id (blue double tick)
+ * - 'delivered': ALL other members received it, not yet read by all (grey double tick)
+ * - 'saved':     reached the server, not yet delivered to everyone (single grey tick)
+ * As in WhatsApp, people who joined after the message was sent don't count.
  */
 export function computeMessageDeliveryStatus(msg, receipts = [], myId, members = []) {
   if (!msg) return 'saved';
@@ -127,18 +128,20 @@ export function computeMessageDeliveryStatus(msg, receipts = [], myId, members =
 
   const otherMemberIds = Array.from(new Set(
     (members ?? [])
+      .filter((m) => !(Date.parse(m?.joinedAt) > Date.parse(msg.createdAt)))
       .map((m) => normalizeId(m?.userId ?? m?.id))
       .filter((uid) => uid && uid !== myKey),
   ));
 
-  if (otherMemberIds.length > 0) {
+  if (members?.length > 0) {
+    if (otherMemberIds.length === 0) return 'saved';
     const allRead = otherMemberIds.every((uid) => Number(byUser.get(uid)?.lastReadMessageId ?? 0) >= msgId);
     if (allRead) return 'read';
-    const anyDelivered = otherMemberIds.some((uid) => {
+    const allDelivered = otherMemberIds.every((uid) => {
       const r = byUser.get(uid);
       return Number(r?.lastDeliveredMessageId ?? 0) >= msgId || Number(r?.lastReadMessageId ?? 0) >= msgId;
     });
-    return anyDelivered ? 'delivered' : 'saved';
+    return allDelivered ? 'delivered' : 'saved';
   }
 
   // Fallback when caller does not supply group members (e.g. standalone unit tests).
@@ -147,7 +150,7 @@ export function computeMessageDeliveryStatus(msg, receipts = [], myId, members =
     .map(([, r]) => r);
   if (others.length === 0) return 'saved';
   if (others.every((r) => Number(r.lastReadMessageId ?? 0) >= msgId)) return 'read';
-  if (others.some((r) => Number(r.lastDeliveredMessageId ?? 0) >= msgId || Number(r.lastReadMessageId ?? 0) >= msgId)) {
+  if (others.every((r) => Number(r.lastDeliveredMessageId ?? 0) >= msgId || Number(r.lastReadMessageId ?? 0) >= msgId)) {
     return 'delivered';
   }
   return 'saved';
@@ -266,6 +269,12 @@ export function unreadCountByGroup(notifications = []) {
   return counts;
 }
 
+/** Returns a group's unread notifications of every type (events, expenses, payments...). */
+export function unreadNotificationsForGroup(notifications, groupId) {
+  const key = normalizeId(groupId);
+  return (notifications ?? []).filter((n) => n && !n.read && key && normalizeId(n.groupId) === key);
+}
+
 /** Returns unread CHAT notifications belonging to a specific group. */
 export function unreadChatNotificationsForGroup(notifications = [], groupId) {
   if (!groupId) return [];
@@ -370,8 +379,18 @@ export function applyGroupMessageSummary(summaries = {}, event, { myId, activeGr
   };
 }
 
-/** Applies a GROUP_READ_UPDATED event (local or cross-tab / STOMP). */
-export function applyGroupReadSummary(summaries = {}, groupId, lastReadMessageId) {
+/** The circle on screen never shows a badge, even before the server has saved that it was read. */
+export function clearGroupUnread(summaries = {}, groupId) {
+  const key = normalizeId(groupId);
+  if (!summaries[key]?.unreadCount) return summaries;
+  return { ...summaries, [key]: { ...summaries[key], unreadCount: 0 } };
+}
+
+/**
+ * Applies a GROUP_READ_UPDATED event (local or cross-tab / STOMP).
+ * Only other people's messages are marked read, so when the latest message is yours the read id stays below it.
+ */
+export function applyGroupReadSummary(summaries = {}, groupId, lastReadMessageId, { myId } = {}) {
   if (!groupId) return summaries;
   const key = normalizeId(groupId);
   const existing = summaries[key];
@@ -383,7 +402,8 @@ export function applyGroupReadSummary(summaries = {}, groupId, lastReadMessageId
     };
   }
   const latestId = Number(existing.lastMessage?.id ?? 0);
-  const nextUnread = latestId <= nextRead ? 0 : existing.unreadCount;
+  const latestIsMine = Boolean(myId) && normalizeId(existing.lastMessage?.senderId) === normalizeId(myId);
+  const nextUnread = latestIsMine || latestId <= nextRead ? 0 : existing.unreadCount;
   if (nextRead === existing.lastReadMessageId && nextUnread === existing.unreadCount) {
     return summaries;
   }
@@ -397,13 +417,18 @@ export function applyGroupReadSummary(summaries = {}, groupId, lastReadMessageId
   };
 }
 
-/** Sorts circles by latest message timestamp descending (circles without messages stay last in original order). */
+/** When something last happened in a circle: its latest message, or you joining it if that was later. */
+function lastActivity(circle, lastMessage) {
+  return Math.max(Date.parse(lastMessage?.createdAt) || 0, Date.parse(circle.joinedAt) || 0);
+}
+
+/** Sorts circles by latest activity, newest first, so a new circle starts at the top even before its first message. */
 export function sortCirclesByLatestMessage(circles = [], summaries = {}) {
   return [...circles].sort((a, b) => {
     const sa = summaries[normalizeId(a.groupId)]?.lastMessage;
     const sb = summaries[normalizeId(b.groupId)]?.lastMessage;
-    const ta = sa?.createdAt ? Date.parse(sa.createdAt) : 0;
-    const tb = sb?.createdAt ? Date.parse(sb.createdAt) : 0;
+    const ta = lastActivity(a, sa);
+    const tb = lastActivity(b, sb);
     if (tb !== ta) return tb - ta;
     return Number(sb?.id ?? 0) - Number(sa?.id ?? 0);
   });
