@@ -26,7 +26,7 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
-//Starts the whole app on an in-memory database, with a throwaway key pair to sign tokens
+//Starts the whole app on a throwaway PostgreSQL (needs Docker), with a throwaway key pair to sign tokens
 //the same way authentication-service does
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -51,6 +51,7 @@ abstract class IntegrationTest {
 				+ Base64.getMimeEncoder().encodeToString(KEYS.getPublic().getEncoded())
 				+ "\n-----END PUBLIC KEY-----\n");
 		registry.add("JWT_PUBLIC_KEY_PATH", file::toString);
+		TestContainers.useDatabase(registry);
 	}
 
 	static KeyPair newKeyPair() {

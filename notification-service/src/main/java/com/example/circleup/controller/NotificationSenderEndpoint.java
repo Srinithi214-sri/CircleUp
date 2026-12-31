@@ -111,20 +111,27 @@ public class NotificationSenderEndpoint extends NotificationSenderGrpc.Notificat
         observer.onCompleted();
     }
 
-    //Chat unread counts & previews now live directly on each group row in chat-service.
-    //Validate the request and return 0 without creating general bell notifications.
+    //Chat unread counts & previews live directly on each group row in chat-service, so this never adds
+    //to the bell. It only sends a pop-up to the browsers of people who have CircleUp closed.
     @Override
     public void chatMessageSent(ChatMessageNotificationRequest request,
                                 StreamObserver<SendNotificationReply> observer) {
-        parseId("group_id", request.getGroupId());
-        for (String recipientId : request.getRecipientIdsList()) {
-            parseId("recipient_ids", recipientId);
-        }
-        String preview = request.getPreview() == null ? "" : request.getPreview().strip();
+        UUID groupId = parseId("group_id", request.getGroupId());
+        Set<UUID> recipientIds = request.getRecipientIdsList().stream()
+                .map(id -> parseId("recipient_ids", id))
+                .collect(Collectors.toSet());
+        String preview = request.getPreview().strip();
         if (!request.getRecipientIdsList().isEmpty() && preview.isEmpty()) {
             throw invalid("preview is required");
         }
-        observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(0).build());
+        if (preview.length() > MAX_MESSAGE_LENGTH) {
+            preview = preview.substring(0, MAX_MESSAGE_LENGTH);
+        }
+
+        int count = notificationService.popUpChatMessage(groupId, CurrentUser.id(),
+                nameOrDefault(request.getSenderName(), "Someone"), preview, recipientIds);
+
+        observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(count).build());
         observer.onCompleted();
     }
 

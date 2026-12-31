@@ -23,7 +23,7 @@ import com.example.circleup.realtime.session.ConnectionRegistry;
 //  /topic/...     shared destinations: everyone subscribed gets the message (one topic per group)
 //  /queue/...     private destinations. A browser subscribes to /user/queue/x, and Spring gives
 //                 each user their own copy of /queue/x, so only they receive what is sent to it.
-//  /app/...       messages from the browser to this service (@MessageMapping methods, e.g. CallSignalController)
+//Browsers only listen here. What they want to change goes over REST (StompAuthInterceptor refuses every SEND).
 //
 //The broker is Spring's simple in-memory one. That is enough because each copy of the service only
 //delivers to its own connections; Valkey is what makes sure every copy hears about every message.
@@ -68,7 +68,6 @@ public class WebSocketConfiguration implements WebSocketMessageBrokerConfigurer 
         registry.enableSimpleBroker("/topic", "/queue")
                 .setHeartbeatValue(HEARTBEAT_MILLIS)
                 .setTaskScheduler(heartbeatScheduler);
-        registry.setApplicationDestinationPrefixes("/app");
         registry.setUserDestinationPrefix("/user");
     }
 

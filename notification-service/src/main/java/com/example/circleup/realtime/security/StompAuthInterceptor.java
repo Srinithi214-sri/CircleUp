@@ -27,8 +27,8 @@ import com.example.circleup.realtime.session.TokenExpiry;
 //  SUBSCRIBE  /user/queue/...           always allowed: Spring turns it into this user's own private queue
 //             /topic/groups/{groupId}   only for members of that group (asked to group-service, see MembershipChecker)
 //             anything else             refused
-//  SEND       only to /app/... (handled by our @MessageMapping methods). Without this rule a browser could
-//             send straight to /topic/groups/{id} and talk to a group it is not in.
+//  SEND       always refused: browsers only listen here. Without this rule a browser could send straight to
+//             /topic/groups/{id} and talk to a group it is not in.
 //
 //Two ways of saying no:
 //  - a bad CONNECT or SEND throws StompRejectedException: StompErrorHandler sends a STOMP ERROR frame and
@@ -41,7 +41,6 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     //A group id in its usual lowercase form (that is how the other services write it, so it is what we publish to)
     private static final Pattern GROUP_TOPIC = Pattern.compile("/topic/groups/([0-9a-f-]{36})");
     private static final String USER_QUEUES = "/user/queue/";
-    private static final String APP_DESTINATIONS = "/app/";
 
     private final JwtDecoder jwtDecoder;
     private final MembershipChecker membershipChecker;
@@ -132,11 +131,8 @@ public class StompAuthInterceptor implements ChannelInterceptor {
 
     private void checkSend(StompHeaderAccessor accessor) {
         requireUser(accessor);
-        String destination = accessor.getDestination();
-        if (destination == null || !destination.startsWith(APP_DESTINATIONS)) {
-            throw new StompRejectedException(HttpStatus.FORBIDDEN,
-                    "You can only send to /app/ destinations, such as /app/call.signal.");
-        }
+        throw new StompRejectedException(HttpStatus.FORBIDDEN,
+                "You can't send messages over this connection. It only delivers updates.");
     }
 
     //A browser that skipped CONNECT (or whose CONNECT was refused) has no user

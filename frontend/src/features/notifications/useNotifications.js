@@ -6,6 +6,7 @@ import {
   getNotifications,
   getPreferences,
   markAllNotificationsRead,
+  markGroupNotificationsRead,
   markNotificationRead,
   savePushSubscription,
   setDisabledTypes,
@@ -118,6 +119,22 @@ export function useNotifications(token, { onAccessEnded, onGroupChanged }) {
     [token, onAuthError],
   );
 
+  // Everything about one circle, in one request. ids: the unread ones on screen, put back if the server refuses.
+  const markGroupRead = useCallback(
+    async (groupId, ids) => {
+      const changed = new Set(ids);
+      const setRead = (read) =>
+        setItems((current) => current?.map((n) => (changed.has(n.id) ? { ...n, read } : n)) ?? current);
+      setRead(true);
+      try {
+        await markGroupNotificationsRead(token, groupId);
+      } catch (err) {
+        if (!onAuthError(err)) setRead(false);
+      }
+    },
+    [token, onAuthError],
+  );
+
   // These three throw when the server refuses, so the button that called them can say so
   const markAllRead = async () => {
     await markAllNotificationsRead(token);
@@ -140,7 +157,7 @@ export function useNotifications(token, { onAccessEnded, onGroupChanged }) {
   // The bell's number: muted circles and CHAT messages don't count (chat unread lives on group rows).
   const unread = items?.filter((n) => !n.read && n.type !== 'CHAT' && !isMuted(n.groupId)).length ?? 0;
   return {
-    items, error, status, unread, reload, markRead, markAllRead,
+    items, error, status, unread, reload, markRead, markGroupRead, markAllRead,
     preferences, isMuted, setTypeEnabled, setMuted,
     subscribeGroup: groupTopics.subscribe,
   };

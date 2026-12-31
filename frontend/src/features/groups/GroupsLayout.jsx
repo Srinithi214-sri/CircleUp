@@ -185,19 +185,20 @@ export default function GroupsLayout() {
 
   // Opening a circle also marks its notifications in the bell as read, and any that arrive while it's open.
   // Each is tried once per visit: a refused one turns unread again, which would otherwise repeat forever.
-  const { items: noteItems, markRead: markNoteRead } = notifications;
+  const { items: noteItems, markGroupRead } = notifications;
   const triedNotes = useRef(new Set());
   useEffect(() => {
     triedNotes.current.clear();
   }, [groupId, pageVisible]);
   useEffect(() => {
     if (!groupId || !pageVisible) return;
-    for (const note of unreadNotificationsForGroup(noteItems, groupId)) {
-      if (triedNotes.current.has(note.id)) continue;
-      triedNotes.current.add(note.id);
-      markNoteRead(note);
-    }
-  }, [groupId, pageVisible, noteItems, markNoteRead]);
+    const ids = unreadNotificationsForGroup(noteItems, groupId)
+      .map((note) => note.id)
+      .filter((id) => !triedNotes.current.has(id));
+    if (ids.length === 0) return;
+    ids.forEach((id) => triedNotes.current.add(id));
+    markGroupRead(groupId, ids);
+  }, [groupId, pageVisible, noteItems, markGroupRead]);
 
   const logOut = useCallback(async () => {
     socketRef.current?.disconnect();

@@ -12,12 +12,18 @@ import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
 import java.security.spec.ECPrivateKeySpec;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -45,6 +51,8 @@ import com.zerodeplibs.webpush.key.PublicKeySources;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import jakarta.annotation.PreDestroy;
+
 //Pop-ups that arrive even when CircleUp is closed (Web Push).
 //We send the encrypted notification to the browser maker's push server, which wakes up the browser,
 //which runs frontend/public/sw.js to show it. The VAPID key pair proves the message comes from us.
@@ -54,6 +62,9 @@ public class WebPushService {
 
     public static final String CALL_TYPE = "CALL";
     static final long CALL_TTL_SECONDS = 45;
+    private static final String CHAT_TYPE = "CHAT";
+    private static final Duration A_DAY = Duration.ofDays(1);
+    private static final int MAX_ATTEMPTS = 3;
 
     private static final Logger log = LoggerFactory.getLogger(WebPushService.class);
 
@@ -63,17 +74,24 @@ public class WebPushService {
     private final JsonMapper jsonMapper;
     private final String subject;
     private final VAPIDKeyPair keys;
+    private final Duration retryDelay;
+
+    private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
+    //At most this many requests at the same time, or a few big groups could use up all network connections
+    private final Semaphore atOnce = new Semaphore(100);
 
     public WebPushService(PushSubscriptionRepository subscriptions, NotificationPreferencesRepository preferences,
             HttpClient httpClient, JsonMapper jsonMapper,
             @Value("${circleup.web-push.public-key:}") String publicKey,
             @Value("${circleup.web-push.private-key:}") String privateKey,
-            @Value("${circleup.web-push.subject}") String subject) {
+            @Value("${circleup.web-push.subject}") String subject,
+            @Value("${circleup.web-push.retry-delay:2s}") Duration retryDelay) {
         this.subscriptions = subscriptions;
         this.preferences = preferences;
         this.httpClient = httpClient;
         this.jsonMapper = jsonMapper;
         this.subject = subject;
+        this.retryDelay = retryDelay;
         this.keys = publicKey.isBlank() || privateKey.isBlank() ? null : readKeys(publicKey, privateKey);
     }
 
@@ -100,87 +118,132 @@ public class WebPushService {
         subscriptions.deleteByEndpointAndUserId(endpoint, userId);
     }
 
+    //False when no VAPID keys are set: then nothing is ever sent
+    public boolean isOn() {
+        return keys != null;
+    }
+
     //Returns straight away: the service that caused the notification must not wait for push servers.
     //All of them are about the same group (one call to NotificationService.notifyEach).
     public void sendLater(List<Notification> notifications) {
         if (keys != null && !notifications.isEmpty()) {
-            Thread.startVirtualThread(() -> {
-                try {
-                    send(notifications);
-                } catch (RuntimeException e) {
-                    //They are saved and in the bell, so only the pop-ups are lost
-                    log.warn("Could not send pop-ups", e);
-                }
-            });
+            //They are saved and in the bell, so if this goes wrong only the pop-ups are lost
+            inBackground(() -> sendSaved(notifications));
         }
     }
 
     //High-urgency, short-TTL push for an incoming call. Not saved in the bell, so it skips the caller,
     //anyone who turned CALL off, and anyone who muted the circle.
     public void sendCallStartedLater(UUID groupId, UUID callerId, String callerName, Set<UUID> recipients) {
-        if (keys != null && !recipients.isEmpty()) {
-            Set<UUID> targets = new HashSet<>(recipients);
-            targets.remove(callerId);
-            if (targets.isEmpty()) {
-                return;
-            }
-            Thread.startVirtualThread(() -> {
-                try {
-                    sendCallStarted(groupId, callerName, targets);
-                } catch (RuntimeException e) {
-                    log.warn("Could not send call pop-ups for group {}", groupId, e);
-                }
-            });
+        Set<UUID> targets = new HashSet<>(recipients);
+        targets.remove(callerId);
+        if (keys == null || targets.isEmpty()) {
+            return;
         }
-    }
-
-    private void sendCallStarted(UUID groupId, String callerName, Set<UUID> targets) {
-        Set<UUID> turnedOff = preferences.findUsersWithTypeDisabled(CALL_TYPE, targets);
-        Set<UUID> muted = preferences.findUsersWhoMuted(groupId, targets);
         String name = callerName == null || callerName.isBlank() ? "Someone" : callerName;
-        String payload = jsonMapper.writeValueAsString(Map.of(
+        Map<String, String> message = Map.of(
                 "id", "call-" + groupId,
                 "type", "CALL_STARTED",
                 "groupId", groupId.toString(),
                 "callerName", name,
-                "message", name + " is calling"));
-
-        for (PushSubscriptionEntity subscription : subscriptions.findByUserIdIn(targets)) {
-            UUID userId = subscription.getUserId();
-            if (!turnedOff.contains(userId) && !muted.contains(userId)) {
-                try {
-                    send(subscription, payload, CALL_TTL_SECONDS, TimeUnit.SECONDS, true);
-                } catch (RuntimeException e) {
-                    log.warn("Could not send a call pop-up to subscription {}: {}", subscription.getId(), e.toString());
-                }
-            }
-        }
+                "message", name + " is calling");
+        inBackground(() -> sendToMany(CALL_TYPE, groupId, targets, message, Duration.ofSeconds(CALL_TTL_SECONDS), true));
     }
 
-    private void send(List<Notification> notifications) {
+    //A chat message, for people who are not looking at the chat. The id is the same for every message in the
+    //circle, so a busy chat replaces its own pop-up instead of filling the screen.
+    public void sendChatMessageLater(UUID groupId, String senderName, String preview, Set<UUID> recipients) {
+        if (keys == null || recipients.isEmpty()) {
+            return;
+        }
+        Map<String, String> message = Map.of(
+                "id", "chat-" + groupId,
+                "type", CHAT_TYPE,
+                "groupId", groupId.toString(),
+                "message", senderName + ": " + preview);
+        inBackground(() -> sendToMany(CHAT_TYPE, groupId, recipients, message, A_DAY, false));
+    }
+
+    //The same message to several people, except those who turned the type off or muted the circle
+    private void sendToMany(String type, UUID groupId, Set<UUID> targets, Map<String, String> message, Duration ttl,
+            boolean highUrgency) {
+        Set<UUID> skip = new HashSet<>(preferences.findUsersWithTypeDisabled(type, targets));
+        skip.addAll(preferences.findUsersWhoMuted(groupId, targets));
+        String payload = jsonMapper.writeValueAsString(message);
+        sendAll(subscriptions.findByUserIdIn(targets).stream()
+                .filter(subscription -> !skip.contains(subscription.getUserId())).toList(),
+                subscription -> payload, ttl, highUrgency);
+    }
+
+    private void sendSaved(List<Notification> notifications) {
         Map<UUID, Notification> byRecipient = notifications.stream()
                 .collect(Collectors.toMap(Notification::getRecipientId, Function.identity()));
         Set<UUID> muted = preferences.findUsersWhoMuted(
                 notifications.getFirst().getGroupId(), byRecipient.keySet());
+        //The same shape as GET /notifications returns.
+        //A computer that is off gets it if it comes back within a day.
+        sendAll(subscriptions.findByUserIdIn(byRecipient.keySet()).stream()
+                .filter(subscription -> !muted.contains(subscription.getUserId())).toList(),
+                subscription -> jsonMapper.writeValueAsString(
+                        NotificationResponse.from(byRecipient.get(subscription.getUserId()))), A_DAY, false);
+    }
 
-        for (PushSubscriptionEntity subscription : subscriptions.findByUserIdIn(byRecipient.keySet())) {
-            if (!muted.contains(subscription.getUserId())) {
-                try {
-                    //The same shape as GET /notifications returns
-                    String payload = jsonMapper.writeValueAsString(
-                            NotificationResponse.from(byRecipient.get(subscription.getUserId())));
-                    //A computer that is off gets it if it comes back within a day
-                    send(subscription, payload, 1, TimeUnit.DAYS, false);
-                } catch (RuntimeException e) {
-                    //For example keys that are not real keys: the other browsers still get theirs
-                    log.warn("Could not send a pop-up to subscription {}: {}", subscription.getId(), e.toString());
-                }
+    //All browsers at the same time, each on its own virtual thread; returns when every one is done
+    private void sendAll(List<PushSubscriptionEntity> browsers, Function<PushSubscriptionEntity, String> payload,
+            Duration ttl, boolean highUrgency) {
+        try (ExecutorService each = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (PushSubscriptionEntity browser : browsers) {
+                each.execute(() -> {
+                    try {
+                        deliver(browser, payload.apply(browser), ttl, highUrgency);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt(); //This service is stopping
+                    } catch (RuntimeException e) {
+                        //For example keys that are not real keys: the other browsers still get theirs
+                        log.warn("Could not send a pop-up to subscription {}: {}", browser.getId(), e.toString());
+                    }
+                });
             }
         }
     }
 
-    private void send(PushSubscriptionEntity subscription, String payload, long ttl, TimeUnit unit,
-            boolean highUrgency) {
+    //Sends one pop-up. When the push server is busy or does not answer, tries again twice, waiting longer each time.
+    private void deliver(PushSubscriptionEntity browser, String payload, Duration ttl, boolean highUrgency)
+            throws InterruptedException {
+        Instant expires = Instant.now().plus(ttl);
+        for (int attempt = 1; ; attempt++) {
+            HttpRequest request = request(browser, payload, Duration.between(Instant.now(), expires), highUrgency);
+            Integer status = null;
+            String problem;
+            atOnce.acquire();
+            try {
+                status = httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding()).get().statusCode();
+                problem = "answered " + status;
+            } catch (ExecutionException e) {
+                problem = "could not be reached: " + e.getCause();
+            } finally {
+                atOnce.release();
+            }
+
+            if (status != null && status < 300) {
+                return;
+            }
+            if (status != null && (status == 404 || status == 410)) {
+                //Turned off in the browser, or the browser is gone
+                subscriptions.deleteByEndpoint(browser.getEndpoint());
+                return;
+            }
+            boolean mayWorkLater = status == null || status == 429 || status >= 500;
+            Duration wait = retryDelay.multipliedBy(attempt == 1 ? 1 : 5);
+            if (!mayWorkLater || attempt == MAX_ATTEMPTS || Instant.now().plus(wait).isAfter(expires)) {
+                log.warn("Push server {} {}; giving up on this pop-up", request.uri().getHost(), problem);
+                return;
+            }
+            Thread.sleep(wait);
+        }
+    }
+
+    private HttpRequest request(PushSubscriptionEntity subscription, String payload, Duration ttl, boolean highUrgency) {
         PushSubscription.Keys browserKeys = new PushSubscription.Keys();
         browserKeys.setP256dh(subscription.getP256dh());
         browserKeys.setAuth(subscription.getAuth());
@@ -193,25 +256,38 @@ public class WebPushService {
                 .vapidJWTExpiresAfter(1, TimeUnit.HOURS)
                 .vapidJWTSubject(subject)
                 .pushMessage(payload)
-                .ttl(ttl, unit);
+                //Rounded up, or 44.99 seconds would become 44
+                .ttl(Math.max(1, ttl.plusMillis(999).toSeconds()), TimeUnit.SECONDS);
         builder = highUrgency ? builder.urgencyHigh() : builder.urgencyNormal();
 
-        HttpRequest request = builder
+        return builder
                 .build(keys)
                 .toRequestBuilder()
                 .timeout(Duration.ofSeconds(10))
                 .build();
+    }
 
-        httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding()).whenComplete((response, error) -> {
-            if (error != null) {
-                log.warn("Could not reach a push server: {}", error.toString());
-            } else if (response.statusCode() == 404 || response.statusCode() == 410) {
-                //Turned off in the browser, or the browser is gone
-                subscriptions.deleteByEndpoint(subscription.getEndpoint());
-            } else if (response.statusCode() >= 300) {
-                log.warn("Push server {} answered {}", request.uri().getHost(), response.statusCode());
-            }
-        });
+    private void inBackground(Runnable task) {
+        try {
+            background.execute(() -> {
+                try {
+                    task.run();
+                } catch (RuntimeException e) {
+                    log.warn("Could not send pop-ups", e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            log.warn("Not sending pop-ups: the service is stopping");
+        }
+    }
+
+    //On a restart, pop-ups that are on their way get a few seconds to finish
+    @PreDestroy
+    void stop() throws InterruptedException {
+        background.shutdown();
+        if (!background.awaitTermination(10, TimeUnit.SECONDS)) {
+            background.shutdownNow();
+        }
     }
 
     //The usual format for these keys (npx web-push generate-vapid-keys): the bare numbers, in base64url

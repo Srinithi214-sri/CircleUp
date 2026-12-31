@@ -189,7 +189,7 @@ class SubscribeTest extends RealtimeTest {
         connection.send("/topic/groups/" + groupId, Map.of("text", "spoofed"));
 
         //Misuse ends the connection: an ERROR frame, then Spring closes it
-        assertThat(connection.awaitError()).contains("You can only send to /app/ destinations");
+        assertThat(connection.awaitError()).contains("You can't send messages over this connection");
         assertThat(connection.closed.get(5, java.util.concurrent.TimeUnit.SECONDS)).isNotNull();
     }
 }
