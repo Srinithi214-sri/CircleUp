@@ -212,7 +212,7 @@ Things to know:
 | `GROUP_DELETED` | `groupId` | The group's notifications are deleted, and the others are told it is gone. The remembered memberships for that group are forgotten, so nobody can subscribe to it again. Nothing more is sent to its topic. |
 | `MEMBER_REMOVED` | `groupId`, `userId`, `name`, `removedBy` | Published when someone leaves or is removed. That user's subscription to the group is ended, and every connection they have gets `GROUP_ACCESS_ENDED`, whether or not it was subscribed to the group. They and the others are notified. |
 | `MEMBER_ADDED`, `GROUP_RENAMED`, `ROLE_CHANGED` | see group-service's `GroupEventPublisher` | The others are notified. |
-| `CALL_STARTED` | `groupId`, `userId`, `name`, `members`, and `callId` for an event's call | A pop-up to `members`, not saved in the bell. chat-service also writes a line in the chat. Ringing in open pages comes from call-service through `circleup:realtime-events`. |
+| `CALL_STARTED` | `groupId`, `userId`, `name`, `members`, and `callId` for an event's call | A pop-up to `members`, not saved in the bell, if the call started less than 45 seconds ago. chat-service also writes a line in the chat. Ringing in open pages comes from call-service through `circleup:realtime-events`. |
 | `CALL_ENDED` | `groupId`, `userId`, `name` | Nothing here. chat-service writes a line in the chat. |
 
 **When handling an event fails** (the database is down, for example), it stays on Valkey's pending list, and `events/PendingEvents` tries it again every minute. After a day it is moved to the stream `circleup:group-events:failed:notification-service`, for a person to look at. An event that arrives twice is handled once: `handled_events` remembers each `messageId`.
