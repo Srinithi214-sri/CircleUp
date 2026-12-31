@@ -21,14 +21,16 @@ import com.circleup.expense_service.util.Uuids;
 /**
  * Settlements and group-service:
  * <ul>
- * <li>create: the caller, the payer and the receiver must all be members of the group, so a
- * payment can never bring an outsider into the group's balances</li>
+ * <li>create (start a payment attempt): the caller must be the payer, and the payer and the
+ * receiver must both be members of the group, so a payment can never bring an outsider into the
+ * group's balances. The attempt starts as PENDING.</li>
  * <li>read (one settlement, group history): group members only. One settlement of another
  * group answers 404 Settlement not found; another group's history answers 404 Group not found.
  * Legacy settlements (group ID not a UUID) cannot be checked, so they are treated as missing;
  * a non-UUID group ID in a history request answers 400.</li>
- * <li>mark as completed: only the payer or the receiver (403 for other members). Membership is
- * checked first, the same way as reading it (404 Settlement not found otherwise); the status
+ * <li>status changes: only the payer can claim (PENDING -> CLAIMED); only the receiver can
+ * confirm (CLAIMED -> SETTLED) or cancel (CLAIMED -> CANCELLED); 403 for anyone else. Membership
+ * is checked first, the same way as reading it (404 Settlement not found otherwise); the status
  * rules stay in SettlementService</li>
  * </ul>
  *
@@ -85,6 +87,10 @@ public class SettlementAccessService {
 
         GroupView group = groupAccess.requireMembership(request.getGroupId(), caller);
 
+        // Only the payer moves an attempt forward, so only the payer starts one
+        if (!caller.userId().toString().equals(request.getPaidBy())) {
+            throw new OperationNotPermittedException("Only the payer can start a payment");
+        }
         if (!GroupAccess.isMember(group, request.getPaidBy())) {
             throw new IllegalArgumentException("The payer must be a member of the group");
         }
@@ -113,11 +119,17 @@ public class SettlementAccessService {
         }
     }
 
-    private static void requirePayerOrReceiver(SettlementResponse settlement, Caller caller) {
+    // The payer claims; the receiver confirms or cancels
+    private static void requireRoleFor(SettlementStatus target, SettlementResponse settlement, Caller caller) {
         String callerId = caller.userId().toString();
-        if (!callerId.equals(settlement.getPaidBy()) && !callerId.equals(settlement.getPaidTo())) {
-            throw new OperationNotPermittedException(
-                    "Only the payer or the receiver can mark this payment as paid");
+        if (target == SettlementStatus.CLAIMED) {
+            if (!callerId.equals(settlement.getPaidBy())) {
+                throw new OperationNotPermittedException("Only the payer can mark this payment as paid");
+            }
+        } else if (!callerId.equals(settlement.getPaidTo())) {
+            throw new OperationNotPermittedException(target == SettlementStatus.SETTLED
+                    ? "Only the receiver can confirm this payment"
+                    : "Only the receiver can cancel this payment");
         }
     }
 
@@ -126,18 +138,49 @@ public class SettlementAccessService {
                 groupAccess.requireMemberGroupId(groupId, caller), pageable);
     }
 
-    // Membership is checked first, outside any transaction, by reading the settlement as the
-    // caller; only then does SettlementService open its own transaction to change the status.
-    // A settlement's group, payer and receiver never change, so nothing needs re-checking inside that transaction.
-    // The payer and the receiver are notified only by the request that completed the payment,
-    // after it is committed; marking it as paid again notifies nobody.
+    /** The payer says they have paid: PENDING -> CLAIMED. The receiver is notified. */
+    public SettlementResponse claimPayment(String settlementId, Caller caller) {
+        return changeStatus(settlementId, SettlementStatus.CLAIMED, caller);
+    }
+
+    /** The receiver confirms the money arrived: CLAIMED -> SETTLED. Nobody is notified. */
+    public SettlementResponse confirmPayment(String settlementId, Caller caller) {
+        return changeStatus(settlementId, SettlementStatus.SETTLED, caller);
+    }
+
+    /** The receiver did not get the money: CLAIMED -> CANCELLED. The payer is notified. */
+    public SettlementResponse cancelPayment(String settlementId, Caller caller) {
+        return changeStatus(settlementId, SettlementStatus.CANCELLED, caller);
+    }
+
+    /**
+     * The same changes through the older PATCH .../status?status= route: CLAIMED, SETTLED or
+     * CANCELLED. COMPLETED, the value earlier clients send, means SETTLED; any other value is 400.
+     */
     public SettlementResponse updateSettlementStatus(String settlementId, SettlementStatus status, Caller caller) {
+        return changeStatus(settlementId, status == SettlementStatus.COMPLETED ? SettlementStatus.SETTLED : status,
+                caller);
+    }
+
+    // The requested status is checked first (400), then membership, outside any transaction, by
+    // reading the settlement as the caller (404), then the caller's role (403). Only then does
+    // SettlementService open its own transaction, lock the row and change the status.
+    // A settlement's group, payer and receiver never change, so nothing needs re-checking inside that transaction.
+    // A notification is sent only by the request that made the change, after it is committed;
+    // repeating the request, or a refused change, notifies nobody.
+    private SettlementResponse changeStatus(String settlementId, SettlementStatus target, Caller caller) {
+        SettlementService.requiredStatusFor(target);
         SettlementResponse settlement = settlementService.getSettlementById(settlementId);
         GroupView group = requireSettlementGroup(settlement, caller);
-        requirePayerOrReceiver(settlement, caller);
-        StatusChange change = settlementService.changeStatus(settlementId, status);
-        if (change.completedNow()) {
-            notificationClient.paymentCompleted(change.settlement(), group, caller);
+        requireRoleFor(target, settlement, caller);
+
+        StatusChange change = settlementService.changeStatus(settlementId, target);
+        if (change.changed()) {
+            if (target == SettlementStatus.CLAIMED) {
+                notificationClient.paymentClaimed(change.settlement(), group, caller);
+            } else if (target == SettlementStatus.CANCELLED) {
+                notificationClient.paymentCancelled(change.settlement(), group, caller);
+            }
         }
         return change.settlement();
     }

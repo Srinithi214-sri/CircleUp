@@ -18,6 +18,12 @@ service NotificationSender {
   // Notifies offline or other-group members about a new chat message.
   // Only members listed in recipient_ids are notified, never the sender (caller).
   rpc ChatMessageSent (ChatMessageNotificationRequest) returns (SendNotificationReply);
+  // Notifies the receiver (creditor) that the payer (debtor) says they have paid them.
+  // paid_by must be the user whose token is sent with the call. Only paid_to is notified.
+  rpc PaymentClaimed (PaymentClaimedRequest) returns (SendNotificationReply);
+  // Notifies the payer (debtor) that the receiver (creditor) did not confirm their payment.
+  // paid_to must be the user whose token is sent with the call. Only paid_by is notified.
+  rpc PaymentCancelled (PaymentCancelledRequest) returns (SendNotificationReply);
 }
 
 enum NotificationType {
@@ -67,4 +73,26 @@ message ChatMessageNotificationRequest {
   string sender_name = 2;
   string preview = 3;                  // short message text shown in the notification
   repeated string recipient_ids = 4;   // target members who are offline or viewing another group
+}
+
+// Sent when the debtor marks a payment as paid and it waits for the creditor to confirm.
+// All ids are UUIDs written as text.
+message PaymentClaimedRequest {
+  string settlement_id = 1;
+  string group_id = 2;
+  string paid_by = 3;                  // the debtor, who claims to have paid: the caller
+  string paid_to = 4;                  // the creditor, who is notified
+  int64 amount_cents = 5;              // 250.00 is sent as 25000
+  string payer_name = 6;               // the name the group knows the debtor by; empty when unknown
+}
+
+// Sent when the creditor rejects a claimed payment.
+// All ids are UUIDs written as text.
+message PaymentCancelledRequest {
+  string settlement_id = 1;
+  string group_id = 2;
+  string paid_by = 3;                  // the debtor, who is notified
+  string paid_to = 4;                  // the creditor, who did not confirm: the caller
+  int64 amount_cents = 5;              // 250.00 is sent as 25000
+  string receiver_name = 6;            // the name the group knows the creditor by; empty when unknown
 }

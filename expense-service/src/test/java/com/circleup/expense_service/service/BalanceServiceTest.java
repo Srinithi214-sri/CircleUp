@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
@@ -208,6 +209,53 @@ class BalanceServiceTest {
             assertThat(balances.get("carol")).isEqualByComparingTo("105.00");
         }
 
+        // SETTLED is what the receiver's confirmation sets; COMPLETED is the legacy value for the same thing
+        @ParameterizedTest
+        @EnumSource(value = SettlementStatus.class, names = {"SETTLED", "COMPLETED"})
+        void settledAndLegacyCompletedSettlementsAreApplied(SettlementStatus settled) {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of(
+                    settlement(GROUP_A, "alice", "carol", "50.00", settled),
+                    settlement(GROUP_A, "bob", "carol", "20.00", settled)));
+
+            Map<String, BigDecimal> balances = balanceService.calculateBalances(GROUP_A);
+
+            assertThat(balances.get("alice")).isEqualByComparingTo("0.00");
+            assertThat(balances.get("bob")).isEqualByComparingTo("-35.00");
+            assertThat(balances.get("carol")).isEqualByComparingTo("35.00");
+            assertThat(total(balances)).isEqualByComparingTo(BigDecimal.ZERO);
+        }
+
+        // A payment claimed by the payer but not yet confirmed by the receiver does not count
+        @ParameterizedTest
+        @EnumSource(value = SettlementStatus.class, names = {"PENDING", "CLAIMED", "CANCELLED"})
+        void settlementsNotYetSettledDoNotAffectBalances(SettlementStatus notSettled) {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of(
+                    settlement(GROUP_A, "alice", "carol", "50.00", notSettled),
+                    settlement(GROUP_A, "bob", "carol", "55.00", notSettled)));
+
+            Map<String, BigDecimal> balances = balanceService.calculateBalances(GROUP_A);
+
+            assertThat(balances.get("alice")).isEqualByComparingTo("-50.00");
+            assertThat(balances.get("bob")).isEqualByComparingTo("-55.00");
+            assertThat(balances.get("carol")).isEqualByComparingTo("105.00");
+        }
+
+        @Test
+        void mixOfSettledAndClaimedSettlementsOnlyAppliesSettled() {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of(
+                    settlement(GROUP_A, "alice", "carol", "50.00", SettlementStatus.SETTLED),
+                    settlement(GROUP_A, "bob", "carol", "55.00", SettlementStatus.CLAIMED)));
+
+            Map<String, BigDecimal> balances = balanceService.calculateBalances(GROUP_A);
+
+            assertThat(balances.get("alice")).isEqualByComparingTo("0.00");
+            assertThat(balances.get("bob")).isEqualByComparingTo("-55.00");
+            assertThat(balances.get("carol")).isEqualByComparingTo("55.00");
+        }
+
         @Test
         void mixOfCompletedAndPendingSettlementsOnlyAppliesCompleted() {
             when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
@@ -297,6 +345,32 @@ class BalanceServiceTest {
                     settlement(GROUP_A, "bob", "carol", "55.00", SettlementStatus.COMPLETED)));
 
             assertThat(balanceService.getSimplifiedDebts(GROUP_A)).isEmpty();
+        }
+
+        @Test
+        void groupSettledThroughConfirmedPaymentsHasNoDebts() {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of(
+                    settlement(GROUP_A, "alice", "carol", "50.00", SettlementStatus.SETTLED),
+                    settlement(GROUP_A, "bob", "carol", "55.00", SettlementStatus.SETTLED)));
+
+            assertThat(balanceService.getSimplifiedDebts(GROUP_A)).isEmpty();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = SettlementStatus.class, names = {"CLAIMED", "CANCELLED"})
+        void claimedOrCancelledSettlementsStillLeaveDebtsOutstanding(SettlementStatus notSettled) {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of(
+                    settlement(GROUP_A, "alice", "carol", "50.00", notSettled),
+                    settlement(GROUP_A, "bob", "carol", "55.00", notSettled)));
+
+            List<DebtResponse> debts = balanceService.getSimplifiedDebts(GROUP_A);
+
+            assertThat(debts).hasSize(2);
+            assertThat(debts.stream().map(DebtResponse::getAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add))
+                    .isEqualByComparingTo("105.00");
         }
 
         @Test

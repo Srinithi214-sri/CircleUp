@@ -164,6 +164,8 @@ services:
       GROUP_SERVICE_URL: http://group-service:8082
       # New-expense notifications over gRPC; if notification-service is down, expenses are still created
       NOTIFICATION_SERVICE_GRPC_TARGET: static://notification-service:9091
+      # EXPENSE_DELETED goes on the shared stream circleup:group-events; if Valkey is down, deletes still work
+      SPRING_DATA_REDIS_HOST: valkey
     secrets:
       - jwt_public_key
     depends_on:

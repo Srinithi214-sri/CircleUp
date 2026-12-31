@@ -289,6 +289,9 @@ export function latestPreviewText(lastMessage, myId) {
     const title = lastMessage.metadata?.title || lastMessage.content || 'Event';
     return `Event: ${title}`;
   }
+  if (lastMessage.messageType === 'EXPENSE_ACTIVITY' && lastMessage.metadata?.expenseDeleted) {
+    return 'This expense was deleted.';
+  }
   if (lastMessage.messageType === 'EXPENSE_ACTIVITY') {
     const title = lastMessage.metadata?.title || lastMessage.content || 'Expense';
     return `Expense: ${title}`;

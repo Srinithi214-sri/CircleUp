@@ -45,6 +45,13 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    // A payment status change its current status doesn't allow, or a cancelled attempt's key reused
+    @ExceptionHandler(SettlementStateConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleSettlementStateConflict(SettlementStateConflictException ex) {
+
+        return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     // A payment retried with the same Idempotency-Key but a different payer, receiver or amount
     @ExceptionHandler(IdempotencyKeyReusedException.class)
     public ResponseEntity<Map<String, Object>> handleIdempotencyKeyReused(IdempotencyKeyReusedException ex) {

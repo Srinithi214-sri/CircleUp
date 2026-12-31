@@ -5,6 +5,7 @@ import { describeError, GROUP_GONE } from '../errors.js';
 import { useAuthRedirect } from '../hooks.js';
 import { today } from '../format.js';
 import ExpenseForm from '../components/ExpenseForm.jsx';
+import UpiQrManager from '../components/UpiQrManager.jsx';
 
 export default function AddExpensePage() {
   const { session, groupId, base, members, myId } = useOutletContext();
@@ -79,6 +80,9 @@ export default function AddExpensePage() {
           })
         }
       />
+
+      {/* Separate from the form: your QR is managed on its own and never sent with the expense */}
+      <UpiQrManager />
     </section>
   );
 }

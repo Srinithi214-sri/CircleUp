@@ -1,15 +1,5 @@
 package com.circleup.expense_service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -28,11 +18,21 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -56,7 +56,9 @@ import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.enums.SplitType;
 import com.circleup.expense_service.exception.ExpenseNotFoundException;
+import com.circleup.expense_service.exception.OperationNotPermittedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
+import com.circleup.expense_service.exception.SettlementStateConflictException;
 import com.circleup.expense_service.group.GroupClient;
 import com.circleup.expense_service.group.GroupView;
 import com.circleup.expense_service.model.Expense;
@@ -223,14 +225,14 @@ class PersistenceIntegrationTest {
     @Nested
     class Migration {
 
-        @Test
-        void v1ToV4AreApplied() {
-            List<String> versions = jdbc.queryForList(
-                    "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                    String.class);
+      @Test
+        void v1ToV5AreApplied() {
+                List<String> versions = jdbc.queryForList(
+            "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+            String.class);
 
-            assertThat(versions).containsExactly("1", "2", "3", "4");
-        }
+    assertThat(versions).containsExactly("1", "2", "3", "4", "5");
+}
 
         @Test
         void idempotencyKeyIsANullableColumnThatIsUniquePerGroup() {
@@ -595,16 +597,30 @@ class PersistenceIntegrationTest {
             assertThat(debt.getAmount()).isEqualByComparingTo("46.67");
         });
 
-        // MEMBER pays it back; it only counts once marked as completed
+        // MEMBER pays it back; it only counts once OWNER confirms it as SETTLED
+        Caller owner = caller(OWNER);
         SettlementRequest payment = new SettlementRequest();
         payment.setGroupId(GROUP_A.toString());
         payment.setPaidBy(MEMBER.toString());
         payment.setPaidTo(OWNER.toString());
         payment.setAmount(new BigDecimal("46.67"));
+
+        // A first attempt that OWNER says never arrived: PENDING, CLAIMED and CANCELLED never count
+        SettlementResponse failed = settlementAccessService.createSettlement(payment, member);
+        assertThat(expenseAccessService.getSimplifiedDebts(GROUP_A.toString(), member)).hasSize(1);
+        settlementAccessService.claimPayment(failed.getSettlementId(), member);
+        assertThat(expenseAccessService.getSimplifiedDebts(GROUP_A.toString(), member)).hasSize(1);
+        settlementAccessService.cancelPayment(failed.getSettlementId(), owner);
+        assertThat(expenseAccessService.getSimplifiedDebts(GROUP_A.toString(), member)).singleElement()
+                .satisfies(debt -> assertThat(debt.getAmount()).isEqualByComparingTo("46.67"));
+
+        // A second attempt that OWNER confirms
         SettlementResponse paid = settlementAccessService.createSettlement(payment, member);
+        settlementAccessService.claimPayment(paid.getSettlementId(), member);
         assertThat(expenseAccessService.getSimplifiedDebts(GROUP_A.toString(), member)).hasSize(1);
 
-        settlementAccessService.updateSettlementStatus(paid.getSettlementId(), SettlementStatus.COMPLETED, member);
+        assertThat(settlementAccessService.confirmPayment(paid.getSettlementId(), owner).getStatus())
+                .isEqualTo(SettlementStatus.SETTLED);
 
         assertThat(expenseAccessService.getSimplifiedDebts(GROUP_A.toString(), member)).isEmpty();
         assertThat(expenseAccessService.getBalances(GROUP_A.toString(), member))
@@ -674,7 +690,7 @@ class PersistenceIntegrationTest {
         }
 
         @Test
-        void existingCancelledSettlementsStillLoadButCannotBeCompleted() {
+        void existingCancelledSettlementsStillLoadButCannotBeClaimedOrSettled() {
             groupServiceKnows(GROUP_A);
             Settlement cancelled = saveSettlement(GROUP_A.toString(), MEMBER.toString(), OWNER.toString());
             jdbc.update("UPDATE settlements SET status = 'CANCELLED' WHERE settlement_id = ?",
@@ -682,36 +698,51 @@ class PersistenceIntegrationTest {
 
             assertThat(settlementAccessService.getSettlementById(cancelled.getSettlementId(), caller(MEMBER))
                     .getStatus()).isEqualTo(SettlementStatus.CANCELLED);
+            assertThatThrownBy(() -> settlementAccessService.claimPayment(
+                    cancelled.getSettlementId(), caller(MEMBER)))
+                    .isInstanceOf(SettlementStateConflictException.class)
+                    .hasMessage("This payment was cancelled, so it can't be marked as paid.");
             assertThatThrownBy(() -> settlementAccessService.updateSettlementStatus(
-                    cancelled.getSettlementId(), SettlementStatus.COMPLETED, caller(MEMBER)))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("A cancelled settlement cannot be marked as COMPLETED");
+                    cancelled.getSettlementId(), SettlementStatus.COMPLETED, caller(OWNER)))
+                    .isInstanceOf(SettlementStateConflictException.class)
+                    .hasMessage("This payment was cancelled, so it can't be confirmed as received.");
+            verifyNoInteractions(notificationClient);
             assertThat(jdbc.queryForObject("SELECT status FROM settlements WHERE settlement_id = ?",
                     String.class, cancelled.getSettlementId())).isEqualTo("CANCELLED");
         }
     }
 
     @Test
-    void nonMemberCannotCompleteASettlementAndItStaysPending() {
+    void nonMemberCannotChangeASettlementAndItStaysPending() {
         UUID outsider = UUID.fromString("6bcf90b8-7384-4c91-8a5f-7e8d9cab1a2f");
         groupServiceKnows(GROUP_A);
         Settlement pending = saveSettlement(GROUP_A.toString(), MEMBER.toString(), OWNER.toString());
+        String settlementId = pending.getSettlementId();
 
+        assertThatThrownBy(() -> settlementAccessService.claimPayment(settlementId, caller(outsider)))
+                .isInstanceOf(SettlementNotFoundException.class);
         assertThatThrownBy(() -> settlementAccessService.updateSettlementStatus(
-                pending.getSettlementId(), SettlementStatus.COMPLETED, caller(outsider)))
+                settlementId, SettlementStatus.COMPLETED, caller(outsider)))
                 .isInstanceOf(SettlementNotFoundException.class);
         assertThat(jdbc.queryForObject("SELECT status FROM settlements WHERE settlement_id = ?",
-                String.class, pending.getSettlementId())).isEqualTo("PENDING");
+                String.class, settlementId)).isEqualTo("PENDING");
 
-        // the receiver may complete it, not only the payer
-        assertThat(settlementAccessService.updateSettlementStatus(
-                pending.getSettlementId(), SettlementStatus.COMPLETED, caller(OWNER)).getStatus())
-                .isEqualTo(SettlementStatus.COMPLETED);
+        // the receiver cannot claim it for the payer, and the payer cannot confirm it
+        assertThatThrownBy(() -> settlementAccessService.claimPayment(settlementId, caller(OWNER)))
+                .isInstanceOf(OperationNotPermittedException.class);
+        assertThat(settlementAccessService.claimPayment(settlementId, caller(MEMBER)).getStatus())
+                .isEqualTo(SettlementStatus.CLAIMED);
+        assertThatThrownBy(() -> settlementAccessService.confirmPayment(settlementId, caller(MEMBER)))
+                .isInstanceOf(OperationNotPermittedException.class);
+        assertThat(settlementAccessService.confirmPayment(settlementId, caller(OWNER)).getStatus())
+                .isEqualTo(SettlementStatus.SETTLED);
+        assertThat(jdbc.queryForObject("SELECT status FROM settlements WHERE settlement_id = ?",
+                String.class, settlementId)).isEqualTo("SETTLED");
     }
 
     // The row lock in SettlementRepository.findByIdForUpdate: only one request sees PENDING
     @Test
-    void aPaymentMarkedAsPaidByManyRequestsAtOnceIsAnnouncedOnce() throws Exception {
+    void aPaymentClaimedByManyRequestsAtOnceIsAnnouncedOnce() throws Exception {
         groupServiceKnows(GROUP_A);
         String settlementId = saveSettlement(GROUP_A.toString(), MEMBER.toString(), OWNER.toString())
                 .getSettlementId();
@@ -723,22 +754,25 @@ class PersistenceIntegrationTest {
             for (int i = 0; i < copies; i++) {
                 answers.add(pool.submit(() -> {
                     start.await();
-                    return settlementAccessService.updateSettlementStatus(
-                            settlementId, SettlementStatus.COMPLETED, caller(OWNER));
+                    return settlementAccessService.claimPayment(settlementId, caller(MEMBER));
                 }));
             }
             start.countDown();
             for (Future<SettlementResponse> answer : answers) {
-                assertThat(answer.get(30, TimeUnit.SECONDS).getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+                assertThat(answer.get(30, TimeUnit.SECONDS).getStatus()).isEqualTo(SettlementStatus.CLAIMED);
             }
         } finally {
             pool.shutdownNow();
         }
 
-        verify(notificationClient, times(1)).paymentCompleted(any(), any(), any());
-        // Marking it again later notifies nobody either
-        settlementAccessService.updateSettlementStatus(settlementId, SettlementStatus.COMPLETED, caller(MEMBER));
-        verify(notificationClient, times(1)).paymentCompleted(any(), any(), any());
+        verify(notificationClient, times(1)).paymentClaimed(any(), any(), any());
+        // Claiming it again later notifies nobody either
+        settlementAccessService.claimPayment(settlementId, caller(MEMBER));
+        verify(notificationClient, times(1)).paymentClaimed(any(), any(), any());
+        // and the receiver's confirmation sends no notification at all
+        settlementAccessService.confirmPayment(settlementId, caller(OWNER));
+        verify(notificationClient, times(1)).paymentClaimed(any(), any(), any());
+        verify(notificationClient, never()).paymentCancelled(any(), any(), any());
     }
 
     // ---------- group-service is never called inside a transaction ----------
@@ -772,10 +806,11 @@ class PersistenceIntegrationTest {
         SettlementResponse paid = settlementAccessService.createSettlement(settlement, member);
         settlementAccessService.getSettlementById(paid.getSettlementId(), member);
         settlementAccessService.getGroupSettlements(GROUP_A.toString(), settlementPage(0, 10), member);
-        settlementAccessService.updateSettlementStatus(paid.getSettlementId(), SettlementStatus.COMPLETED, member);
+        settlementAccessService.claimPayment(paid.getSettlementId(), member);
+        settlementAccessService.confirmPayment(paid.getSettlementId(), owner);
 
-        // every call asks group-service: 5 changes (incl. marking completed), 6 reads
-        assertThat(calls.get()).isEqualTo(11);
+        // every call asks group-service: 6 changes (incl. claiming and confirming the payment), 6 reads
+        assertThat(calls.get()).isEqualTo(12);
         assertThat(expenseRepository.count()).isZero();
         assertThat(settlementRepository.count()).isEqualTo(1);
     }

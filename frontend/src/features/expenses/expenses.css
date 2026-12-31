@@ -1,5 +1,6 @@
 /* Expense screens. Colours and fonts come from the variables in src/styles.css; nothing here
-   restyles the shared .button, .field or .banner, apart from the 44px touch height below. */
+   restyles the shared .button, .field or .banner, apart from the 44px touch height below
+   and the light primary button on the blue "yours" cards. */
 
 /* ---------- Frame ---------- */
 .exp {
@@ -710,6 +711,101 @@
 
 .exp-card--mine .exp-status--pending {
   color: var(--paper);
+}
+
+/* Claimed: the payer says they paid, the receiver hasn't confirmed yet */
+.exp-status--claimed {
+  color: var(--blue);
+  font-style: italic;
+}
+
+.exp-card--mine .exp-status--claimed {
+  color: var(--paper);
+}
+
+.exp-status--settled,
+.exp-status--completed {
+  color: var(--blue);
+}
+
+.exp-card--mine .exp-status--settled,
+.exp-card--mine .exp-status--completed {
+  color: var(--paper);
+}
+
+/* ---------- Payment attempts: waiting, confirming, paying via UPI ---------- */
+.exp-attempt {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.exp-claim {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+/* A primary button on the blue "yours" card: light, so it doesn't vanish into the card */
+.exp-card--mine .button:not(.exp-button-outline):not(.exp-button-danger) {
+  background: var(--paper);
+  color: var(--blue);
+}
+
+.exp-card--mine .button:not(.exp-button-outline):not(.exp-button-danger):hover {
+  background: var(--field);
+  color: var(--blue-deep);
+}
+
+.exp .exp-button-danger {
+  background: var(--error);
+  color: var(--paper);
+}
+
+.exp .exp-button-danger:hover {
+  background: color-mix(in srgb, var(--error) 82%, black);
+  color: var(--paper);
+}
+
+.exp-upi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.exp-upi__title {
+  font-weight: 600;
+}
+
+/* The QR always sits on white, with a quiet zone, so phone cameras can read it on any card */
+.exp-upi__frame {
+  align-self: flex-start;
+  padding: 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.exp-upi__qr {
+  display: block;
+  width: min(15rem, 100%);
+  height: auto;
+}
+
+.exp-upi__note {
+  font-weight: 500;
+}
+
+.exp-upi__steps {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.exp-upi-manage {
+  margin-top: 1.5rem;
 }
 
 /* ---------- Phones ---------- */

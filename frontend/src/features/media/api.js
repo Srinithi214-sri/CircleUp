@@ -114,3 +114,47 @@ export async function getFavorites(token) {
 export async function deleteAlbum(token, albumId) {
   await request(`/api/media/albums/${id(albumId)}`, { method: 'DELETE', token });
 }
+
+// ---------- UPI QR: each user's own payment QR (media-service UpiQrController) ----------
+// UpiQrResponse is { ownerId, contentType, fileSize, createdAt, updatedAt }; the image itself only
+// comes from the /image endpoints, as bytes. 404 means no QR has been uploaded.
+
+/** PUT /api/media/upi-qr (multipart file): uploads your QR, or replaces it. Returns UpiQrResponse. */
+export async function uploadUpiQr(file) {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await sendRaw('/api/media/upi-qr', { method: 'PUT', body: form });
+  return parse(await response.text());
+}
+
+/** GET /api/media/upi-qr: your QR's UpiQrResponse. 404 when you haven't uploaded one. */
+export async function getMyUpiQr() {
+  const response = await sendRaw('/api/media/upi-qr');
+  return parse(await response.text());
+}
+
+/** GET /api/media/upi-qr/image: your QR image as a Blob. */
+export async function getMyUpiQrImage() {
+  const response = await sendRaw('/api/media/upi-qr/image');
+  return response.blob();
+}
+
+/** DELETE /api/media/upi-qr: removes your QR. 404 when there is none. */
+export async function deleteUpiQr() {
+  await sendRaw('/api/media/upi-qr', { method: 'DELETE' });
+}
+
+/**
+ * GET /api/media/upi-qr/users/{ownerId}?groupId=: another member's UpiQrResponse. Both of you must
+ * be in groupId (403 otherwise); 404 when they haven't uploaded one.
+ */
+export async function getMemberUpiQr(ownerId, groupId) {
+  const response = await sendRaw(`/api/media/upi-qr/users/${id(ownerId)}?groupId=${id(groupId)}`);
+  return parse(await response.text());
+}
+
+/** GET /api/media/upi-qr/users/{ownerId}/image?groupId=: their QR image as a Blob, same rules. */
+export async function getMemberUpiQrImage(ownerId, groupId) {
+  const response = await sendRaw(`/api/media/upi-qr/users/${id(ownerId)}/image?groupId=${id(groupId)}`);
+  return response.blob();
+}

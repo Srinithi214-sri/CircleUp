@@ -15,7 +15,6 @@ import org.springframework.util.StringUtils;
 
 import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.DebtResponse;
-import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.model.Expense;
 import com.circleup.expense_service.model.ExpenseShare;
 import com.circleup.expense_service.model.Settlement;
@@ -87,7 +86,8 @@ public class BalanceService {
         return result;
     }
 
-    // What each member paid and owes in the group. Only COMPLETED payments count.
+    // What each member paid and owes in the group. Only settled payments count (SETTLED, or the
+    // earlier COMPLETED); PENDING, CLAIMED and CANCELLED payments change nothing.
     private record Totals(Map<String, BigDecimal> paid, Map<String, BigDecimal> owed) {
     }
 
@@ -107,7 +107,7 @@ public class BalanceService {
 
         for (Settlement settlement : settlementRepository.findByGroupId(groupId)) {
 
-            if (settlement.getStatus() == SettlementStatus.COMPLETED) {
+            if (settlement.getStatus().isSettled()) {
                 paid.merge(settlement.getPaidBy(), settlement.getAmount(), BigDecimal::add);
                 owed.merge(settlement.getPaidTo(), settlement.getAmount(), BigDecimal::add);
             }

@@ -223,6 +223,15 @@ function ActivityCard({
   const groupId = message.groupId;
   const refId = message.referenceId;
 
+  if (message.messageType === 'EXPENSE_ACTIVITY' && meta.expenseDeleted) {
+    return (
+      <div className="chat-activity">
+        <span className="chat-activity__tag">Expense</span>
+        <p className="chat-activity__headline">This expense was deleted.</p>
+      </div>
+    );
+  }
+
   if (message.messageType === 'EXPENSE_ACTIVITY') {
     const amount = meta.amount != null ? formatMoney(Number(meta.amount)) : null;
     const paidBy = meta.paidByName || message.senderUsername || 'Member';

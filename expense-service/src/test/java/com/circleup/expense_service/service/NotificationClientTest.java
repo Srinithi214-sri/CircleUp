@@ -18,6 +18,8 @@ import com.circleup.expense_service.group.GroupView;
 import com.circleup.expense_service.security.Caller;
 import com.example.circleup.grpc.ExpenseCreatedRequest;
 import com.example.circleup.grpc.NotificationSenderGrpc;
+import com.example.circleup.grpc.PaymentCancelledRequest;
+import com.example.circleup.grpc.PaymentClaimedRequest;
 import com.example.circleup.grpc.PaymentCompletedRequest;
 import com.example.circleup.grpc.SendNotificationReply;
 
@@ -39,6 +41,8 @@ class NotificationClientTest {
 
     private volatile ExpenseCreatedRequest received;
     private volatile PaymentCompletedRequest receivedPayment;
+    private volatile PaymentClaimedRequest receivedClaim;
+    private volatile PaymentCancelledRequest receivedCancel;
     private volatile String authorization;
     private volatile Status failWith;
 
@@ -68,6 +72,28 @@ class NotificationClientTest {
                     return;
                 }
                 observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(2).build());
+                observer.onCompleted();
+            }
+
+            @Override
+            public void paymentClaimed(PaymentClaimedRequest request, StreamObserver<SendNotificationReply> observer) {
+                receivedClaim = request;
+                if (failWith != null) {
+                    observer.onError(failWith.asRuntimeException());
+                    return;
+                }
+                observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(1).build());
+                observer.onCompleted();
+            }
+
+            @Override
+            public void paymentCancelled(PaymentCancelledRequest request, StreamObserver<SendNotificationReply> observer) {
+                receivedCancel = request;
+                if (failWith != null) {
+                    observer.onError(failWith.asRuntimeException());
+                    return;
+                }
+                observer.onNext(SendNotificationReply.newBuilder().setNotifiedCount(1).build());
                 observer.onCompleted();
             }
         };
@@ -134,18 +160,38 @@ class NotificationClientTest {
                 new GroupView.Member(UUID.fromString(OTHER), "MEMBER", "Ravi")));
     }
 
-    @Test
-    void sendsThePaymentWithTheNamesTheGroupKnows() {
-        client.paymentCompleted(payment(), groupWithNames(), CALLER);
+    private static Caller payer() {
+        return new Caller(UUID.fromString(OTHER), "token-of-payer");
+    }
 
-        assertThat(receivedPayment.getSettlementId()).isEqualTo("9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d");
-        assertThat(receivedPayment.getGroupId()).isEqualTo("0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69");
-        assertThat(receivedPayment.getPaidBy()).isEqualTo(OTHER);
-        assertThat(receivedPayment.getPaidTo()).isEqualTo(CREATOR.toString());
-        assertThat(receivedPayment.getAmountCents()).isEqualTo(4667);
-        assertThat(receivedPayment.getPayerName()).isEqualTo("Ravi");
-        assertThat(receivedPayment.getReceiverName()).isEqualTo("Asha");
+    @Test
+    void sendsTheClaimWithThePayersNameAndTheCallersToken() {
+        client.paymentClaimed(payment(), groupWithNames(), payer());
+
+        assertThat(receivedClaim.getSettlementId()).isEqualTo("9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d");
+        assertThat(receivedClaim.getGroupId()).isEqualTo("0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69");
+        assertThat(receivedClaim.getPaidBy()).isEqualTo(OTHER);
+        assertThat(receivedClaim.getPaidTo()).isEqualTo(CREATOR.toString());
+        assertThat(receivedClaim.getAmountCents()).isEqualTo(4667);
+        assertThat(receivedClaim.getPayerName()).isEqualTo("Ravi");
+        assertThat(authorization).isEqualTo("Bearer token-of-payer");
+        assertThat(receivedCancel).isNull();
+        assertThat(receivedPayment).isNull();
+    }
+
+    @Test
+    void sendsTheCancellationWithTheReceiversNameAndTheCallersToken() {
+        client.paymentCancelled(payment(), groupWithNames(), CALLER);
+
+        assertThat(receivedCancel.getSettlementId()).isEqualTo("9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d");
+        assertThat(receivedCancel.getGroupId()).isEqualTo("0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69");
+        assertThat(receivedCancel.getPaidBy()).isEqualTo(OTHER);
+        assertThat(receivedCancel.getPaidTo()).isEqualTo(CREATOR.toString());
+        assertThat(receivedCancel.getAmountCents()).isEqualTo(4667);
+        assertThat(receivedCancel.getReceiverName()).isEqualTo("Asha");
         assertThat(authorization).isEqualTo("Bearer token-of-creator");
+        assertThat(receivedClaim).isNull();
+        assertThat(receivedPayment).isNull();
     }
 
     @Test
@@ -153,19 +199,22 @@ class NotificationClientTest {
         GroupView noNames = new GroupView(UUID.fromString("0b6f3a52-1d2e-4c3b-8a9f-1e2d3c4b5a69"), CREATOR,
                 List.of(new GroupView.Member(CREATOR, "OWNER")));
 
-        client.paymentCompleted(payment(), noNames, CALLER);
+        client.paymentClaimed(payment(), noNames, payer());
+        client.paymentCancelled(payment(), noNames, CALLER);
 
-        assertThat(receivedPayment.getPayerName()).isEmpty();
-        assertThat(receivedPayment.getReceiverName()).isEmpty();
+        assertThat(receivedClaim.getPayerName()).isEmpty();
+        assertThat(receivedCancel.getReceiverName()).isEmpty();
     }
 
     @Test
     void paymentFailuresAreSwallowed() {
         failWith = Status.UNAVAILABLE;
-        assertThatCode(() -> client.paymentCompleted(payment(), groupWithNames(), CALLER)).doesNotThrowAnyException();
+        assertThatCode(() -> client.paymentClaimed(payment(), groupWithNames(), payer())).doesNotThrowAnyException();
+        assertThatCode(() -> client.paymentCancelled(payment(), groupWithNames(), CALLER)).doesNotThrowAnyException();
 
         server.shutdownNow();
-        assertThatCode(() -> client.paymentCompleted(payment(), groupWithNames(), CALLER)).doesNotThrowAnyException();
+        assertThatCode(() -> client.paymentClaimed(payment(), groupWithNames(), payer())).doesNotThrowAnyException();
+        assertThatCode(() -> client.paymentCancelled(payment(), groupWithNames(), CALLER)).doesNotThrowAnyException();
     }
 
     @Test

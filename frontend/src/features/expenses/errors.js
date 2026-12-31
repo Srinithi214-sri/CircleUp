@@ -13,8 +13,6 @@ const KNOWN_RULES = {
   'The receiver must be a member of the group':
     'The person being paid must be in this group. Reload the page to get the current members.',
   'Duplicate participants are not allowed': 'Each person can only be in the split once.',
-  'A cancelled settlement cannot be marked as COMPLETED':
-    "This payment was cancelled, so it can't be marked as paid.",
   'Total group balances must equal zero':
     "This group's balances don't add up, so its debts can't be worked out right now.",
 };

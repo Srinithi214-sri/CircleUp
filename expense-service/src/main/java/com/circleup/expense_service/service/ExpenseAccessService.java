@@ -46,16 +46,19 @@ public class ExpenseAccessService {
     private final BalanceService balanceService;
     private final GroupAccess groupAccess;
     private final NotificationClient notificationClient;
+    private final ExpenseEvents expenseEvents;
 
     public ExpenseAccessService(
             ExpenseService expenseService,
             BalanceService balanceService,
             GroupAccess groupAccess,
-            NotificationClient notificationClient) {
+            NotificationClient notificationClient,
+            ExpenseEvents expenseEvents) {
         this.expenseService = expenseService;
         this.balanceService = balanceService;
         this.groupAccess = groupAccess;
         this.notificationClient = notificationClient;
+        this.expenseEvents = expenseEvents;
     }
 
     public ExpenseResponse createExpense(ExpenseRequest request, Caller caller) {
@@ -104,6 +107,9 @@ public class ExpenseAccessService {
         ChangeableExpense changeable = changeableExpense(expenseId, caller);
         requireCreatorOrOwner(changeable, caller);
         expenseService.deleteExpense(expenseId, changeable.access());
+        // The delete is already committed here (ExpenseService's own transaction); chat-service
+        // marks the expense's chat card as deleted, whether the creator or the owner deleted it
+        expenseEvents.expenseDeleted(changeable.access().groupId(), expenseId);
     }
 
     public List<DebtResponse> getSimplifiedDebts(String groupId, Caller caller) {
