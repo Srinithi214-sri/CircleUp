@@ -17,15 +17,21 @@ import org.springframework.stereotype.Component;
 import com.example.chat.membership.GroupAccessService;
 import com.example.chat.security.AuthenticatedUser;
 
-/** Allows clients to subscribe only to group topics and user error queues, checking membership. */
+/** Allows clients to subscribe only to authorized group topics, typing topics, and user queues. */
 @Component
 public class GroupSubscriptionAuthorizationInterceptor implements ChannelInterceptor {
     private static final Pattern GROUP_TOPIC = Pattern.compile("^/topic/groups/([0-9a-fA-F-]{36})$");
+    private static final Pattern GROUP_TYPING_TOPIC =
+            Pattern.compile("^/topic/groups/([0-9a-fA-F-]{36})/typing$");
     private static final Pattern GROUP_SEND = Pattern.compile("^/app/groups/([0-9a-fA-F-]{36})/chat\\.send$");
+    private static final Pattern GROUP_TYPING_SEND =
+            Pattern.compile("^/app/groups/([0-9a-fA-F-]{36})/typing$");
     private static final Pattern POLL_VOTE_SEND =
             Pattern.compile("^/app/groups/([0-9a-fA-F-]{36})/polls/[0-9a-fA-F-]{36}/vote$");
     private static final String PRESENCE_SEND = "/app/presence";
     private static final String USER_ERROR_QUEUE = "/user/queue/errors";
+    private static final String USER_ACK_QUEUE = "/user/queue/acks";
+    private static final String USER_SUMMARY_QUEUE = "/user/queue/summaries";
 
     private final GroupAccessService groupAccessService;
     private final WebSocketSessionRegistry sessionRegistry;
@@ -50,8 +56,16 @@ public class GroupSubscriptionAuthorizationInterceptor implements ChannelInterce
         }
         if (accessor.getCommand() == StompCommand.SUBSCRIBE) {
             String destination = accessor.getDestination();
-            if (USER_ERROR_QUEUE.equals(destination)) {
+            if (USER_ERROR_QUEUE.equals(destination)
+                    || USER_ACK_QUEUE.equals(destination)
+                    || USER_SUMMARY_QUEUE.equals(destination)) {
                 authenticatedUser(accessor);
+                return message;
+            }
+            if (matches(GROUP_TYPING_TOPIC, destination)) {
+                UUID groupId = groupId(GROUP_TYPING_TOPIC, destination);
+                AuthenticatedUser user = authenticatedUser(accessor);
+                groupAccessService.requireMember(groupId, user);
                 return message;
             }
             UUID groupId = groupId(GROUP_TOPIC, destination);
@@ -63,7 +77,9 @@ public class GroupSubscriptionAuthorizationInterceptor implements ChannelInterce
             }
         } else if (accessor.getCommand() == StompCommand.SEND) {
             String destination = accessor.getDestination();
-            if (!matches(GROUP_SEND, destination) && !matches(POLL_VOTE_SEND, destination)
+            if (!matches(GROUP_SEND, destination)
+                    && !matches(GROUP_TYPING_SEND, destination)
+                    && !matches(POLL_VOTE_SEND, destination)
                     && !PRESENCE_SEND.equals(destination)) {
                 throw new AccessDeniedException("Unsupported STOMP destination");
             }

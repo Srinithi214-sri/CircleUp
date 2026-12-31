@@ -105,9 +105,10 @@ public class NotificationService {
         return saved.size();
     }
 
-    //The user's 50 newest notifications, newest first
+    //The user's 50 newest non-CHAT notifications, newest first.
+    //Existing CHAT rows remain stored in notify_db (not deleted) but are excluded from the general bell.
     public List<Notification> getNotifications(UUID userId) {
-        return notificationRepository.findTop50ByRecipientIdOrderByCreatedAtDesc(userId);
+        return notificationRepository.findTop50ByRecipientIdAndTypeNotOrderByCreatedAtDesc(userId, "CHAT");
     }
 
     //Another user's notification gives the same error as one that does not exist
@@ -121,7 +122,7 @@ public class NotificationService {
 
     @Transactional
     public void markAllAsRead(UUID userId) {
-        notificationRepository.markAllAsRead(userId);
+        notificationRepository.markAllAsRead(userId, "CHAT");
     }
 
     //The group was deleted in group-service, so its notifications (and mutes) point at nothing any more

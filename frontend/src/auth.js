@@ -74,6 +74,7 @@ export function readSession() {
       email: claims.sub,
       userId: claims.userId,
       name: claims.name || claims.sub,
+      role: claims.role || null,
     };
   } catch {
     clearToken();

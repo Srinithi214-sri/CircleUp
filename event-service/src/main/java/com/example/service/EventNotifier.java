@@ -7,9 +7,6 @@ import com.example.entity.Event;
 import com.example.security.CurrentUserProvider;
 import io.grpc.Metadata;
 import io.grpc.stub.MetadataUtils;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -21,13 +18,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Tells the other members of a circle about a new, cancelled or deleted event, through notification-service
- * (gRPC SendNotification, see notification.proto). The caller's JWT is captured before the transaction
- * commits and forwarded in the Authorization metadata header; notification-service refuses calls without
- * it, skips the caller and checks they are a member.
- *
- * <p>Sent only after the transaction commits, so a failed save never notifies anyone. A failed
- * notification never fails the request: the event is already saved, and the failure is logged.
+ * Notifies other members of a circle about created, rescheduled, cancelled, or deleted events
+ * through notification-service (gRPC SendNotification). Formats timestamps in the event's IANA
+ * time zone and sends strictly after transaction commit.
  */
 @Component
 @ImportGrpcClients(target = "notifications", types = NotificationSenderGrpc.NotificationSenderBlockingStub.class)
@@ -35,8 +28,6 @@ public class EventNotifier {
     private static final Logger log = LoggerFactory.getLogger(EventNotifier.class);
     private static final Metadata.Key<String> AUTHORIZATION =
             Metadata.Key.of("Authorization", Metadata.ASCII_STRING_MARSHALLER);
-    private static final DateTimeFormatter WHEN =
-            DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneOffset.UTC);
 
     private final NotificationSenderGrpc.NotificationSenderBlockingStub notifications;
     private final CurrentUserProvider currentUserProvider;
@@ -52,29 +43,35 @@ public class EventNotifier {
         this(notifications, null);
     }
 
-    /** "New event: CircleUp meetup (28 Dec, 18:00)" */
     public void eventCreatedAfterCommit(Event event) {
-        notifyAfterCommit(event, "New event: ");
+        notifyAfterCommit(event, "New event: " + event.getTitle().strip() + " (" + when(event) + ")");
     }
 
-    /** "Event cancelled: CircleUp meetup (28 Dec, 18:00)" */
+    public void eventRescheduledAfterCommit(Event event, String changeSummary) {
+        String suffix = (changeSummary == null || changeSummary.isBlank())
+                ? " — now " + when(event) + " at " + event.getLocation().strip()
+                : " — " + changeSummary;
+        notifyAfterCommit(event, "Event updated: " + event.getTitle().strip() + suffix);
+    }
+
     public void eventCancelledAfterCommit(Event event) {
-        notifyAfterCommit(event, "Event cancelled: ");
+        notifyAfterCommit(event, "Event cancelled: " + event.getTitle().strip() + " (" + when(event) + ")");
     }
 
-    /** "Event deleted: CircleUp meetup (28 Dec, 18:00)" */
     public void eventDeletedAfterCommit(Event event) {
-        notifyAfterCommit(event, "Event deleted: ");
+        notifyAfterCommit(event, "Event deleted: " + event.getTitle().strip() + " (" + when(event) + ")");
     }
 
-    // Message and caller token are captured now while the event and security context are active;
-    // the RPC runs only after the database transaction commits.
-    private void notifyAfterCommit(Event event, String prefix) {
+    private static String when(Event event) {
+        return EventTimeZoneSupport.formatInZone(event.getStartDateTime(), event.getTimeZone());
+    }
+
+    private void notifyAfterCommit(Event event, String message) {
         UUID groupId = event.getGroupId();
         UUID eventId = event.getEventId();
-        String message = prefix + event.getTitle().strip() + " (" + WHEN.format(event.getStartDateTime()) + ")";
+        String trimmed = message.length() > 500 ? message.substring(0, 499) + "…" : message;
         String bearerToken = currentTokenOrNull();
-        Runnable send = () -> send(groupId, eventId, message, bearerToken);
+        Runnable send = () -> send(groupId, eventId, trimmed, bearerToken);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             send.run();
             return;

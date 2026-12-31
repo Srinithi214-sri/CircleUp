@@ -15,18 +15,6 @@ export function nextBackoffMs(attempt) {
   return Math.min(INITIAL_BACKOFF_MS * 2 ** Math.max(0, attempt), MAX_BACKOFF_MS);
 }
 
-/**
- * Creates a managed single WebSocket/STOMP connection for group chat.
- *
- * Options:
- * - token: initial access token fallback if storage is empty (e.g. tests)
- * - brokerURL: WebSocket URL (defaults to APISIX /chat/ws)
- * - ClientImpl: injectable STOMP Client constructor for tests
- * - page: the document whose visibility is reported to the server (tests pass a fake)
- * - onStatus(status): "connecting" | "connected" | "reconnecting" | "offline" | "error"
- * - onReconnect(groupId): called when reconnected while a group is selected so UI catches up missed messages
- * - onError(message): called for server STOMP errors
- */
 export function createChatSocket({
   token,
   brokerURL = CHAT_WS_URL,
@@ -34,12 +22,17 @@ export function createChatSocket({
   page = globalThis.document,
   onStatus,
   onReconnect,
+  onSummary,
   onError,
 } = {}) {
   let activeGroupId = null;
   let handlers = null;
+  let summaryListener = onSummary ?? null;
   let messageSub = null;
+  let typingSub = null;
   let errorSub = null;
+  let ackSub = null;
+  let summarySub = null;
   let connected = false;
   let hasConnectedOnce = false;
   let disposed = false;
@@ -49,11 +42,9 @@ export function createChatSocket({
     brokerURL,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
-    // Browsers slow down timers in background tabs, which would make the server think we're gone
     heartbeatStrategy: TickerStrategy.Worker,
     reconnectDelay: INITIAL_BACKOFF_MS,
     beforeConnect: () => {
-      // Backoff grows across consecutive failed connects and resets once connected.
       client.reconnectDelay = nextBackoffMs(reconnectAttempt);
       const useToken = (value) => {
         client.connectHeaders = value ? { Authorization: `Bearer ${value}` } : {};
@@ -63,24 +54,27 @@ export function createChatSocket({
         useToken(saved);
         return undefined;
       }
-      // Run out: get a new one first, or the server refuses every attempt
       return currentToken().then(useToken, (error) => {
         if (error.status !== 401) return;
-        client.deactivate(); // logged out for real: stop trying
+        client.deactivate();
         onStatus?.('offline');
       });
     },
   });
 
-  function clearGroupSubscriptions() {
-    if (messageSub) {
-      try {
-        messageSub.unsubscribe();
-      } catch {
-        // Socket may already be closing
-      }
-      messageSub = null;
+  function safeUnsub(sub) {
+    if (!sub) return null;
+    try {
+      sub.unsubscribe();
+    } catch {
+      // Socket may already be closing
     }
+    return null;
+  }
+
+  function clearGroupSubscriptions() {
+    messageSub = safeUnsub(messageSub);
+    typingSub = safeUnsub(typingSub);
   }
 
   function attachGroupSubscriptions(groupId) {
@@ -97,9 +91,18 @@ export function createChatSocket({
         // Ignore malformed frame
       }
     });
+
+    typingSub = client.subscribe(`/topic/groups/${targetId}/typing`, (frame) => {
+      if (disposed || normalizeId(activeGroupId) !== targetKey) return;
+      try {
+        const payload = JSON.parse(frame.body);
+        handlers?.onTyping?.(payload, targetId);
+      } catch {
+        // Ignore malformed frame
+      }
+    });
   }
 
-  // While this tab is hidden we aren't reading, so the server should notify us of messages in the open circle too
   function reportVisibility() {
     if (!connected || disposed) return;
     client.publish({
@@ -117,16 +120,9 @@ export function createChatSocket({
     reconnectAttempt = 0;
     client.reconnectDelay = INITIAL_BACKOFF_MS;
     onStatus?.('connected');
-    // The server takes a new connection to be on screen
     if (page?.visibilityState === 'hidden') reportVisibility();
 
-    if (errorSub) {
-      try {
-        errorSub.unsubscribe();
-      } catch {
-        // Ignore
-      }
-    }
+    errorSub = safeUnsub(errorSub);
     errorSub = client.subscribe('/user/queue/errors', (frame) => {
       if (disposed) return;
       let detail = 'The chat request could not be completed';
@@ -140,24 +136,41 @@ export function createChatSocket({
       onError?.(detail);
     });
 
+    ackSub = safeUnsub(ackSub);
+    ackSub = client.subscribe('/user/queue/acks', (frame) => {
+      if (disposed) return;
+      try {
+        const parsed = JSON.parse(frame.body);
+        handlers?.onAck?.(parsed);
+      } catch {
+        // Ignore malformed ack
+      }
+    });
+
+    summarySub = safeUnsub(summarySub);
+    summarySub = client.subscribe('/user/queue/summaries', (frame) => {
+      if (disposed) return;
+      try {
+        const parsed = JSON.parse(frame.body);
+        summaryListener?.(parsed);
+      } catch {
+        // Ignore malformed summary event
+      }
+    });
+
     clearGroupSubscriptions();
     if (activeGroupId) {
       attachGroupSubscriptions(activeGroupId);
-      if (reconnected) onReconnect?.(activeGroupId);
     }
+    if (reconnected) onReconnect?.(activeGroupId);
   };
 
   client.onWebSocketClose = () => {
     connected = false;
     clearGroupSubscriptions();
-    if (errorSub) {
-      try {
-        errorSub.unsubscribe();
-      } catch {
-        // Socket may already be closing
-      }
-      errorSub = null;
-    }
+    errorSub = safeUnsub(errorSub);
+    ackSub = safeUnsub(ackSub);
+    summarySub = safeUnsub(summarySub);
     if (disposed) {
       onStatus?.('offline');
       return;
@@ -181,7 +194,6 @@ export function createChatSocket({
   client.activate();
 
   return {
-    /** Switches subscription to groupId, unsubscribing the previous group first (no duplicates). */
     subscribeGroup(groupId, nextHandlers) {
       if (disposed) return;
       const nextKey = groupId ? normalizeId(groupId) : null;
@@ -189,7 +201,6 @@ export function createChatSocket({
       handlers = nextHandlers ?? null;
 
       if (nextKey === prevKey) {
-        // Already subscribed to this exact group; handlers updated without duplicating subscriptions.
         return;
       }
 
@@ -206,13 +217,25 @@ export function createChatSocket({
       handlers = null;
     },
 
-    sendMessage(groupId, content) {
+    sendMessage(groupId, content, options = {}) {
       if (!connected || !groupId || disposed) {
         throw new Error('Not connected to chat');
       }
+      const payload = { content };
+      if (options.replyToMessageId != null) payload.replyToMessageId = options.replyToMessageId;
+      if (options.clientMessageId) payload.clientMessageId = options.clientMessageId;
+      if (options.attachmentIds?.length) payload.attachmentIds = options.attachmentIds;
       client.publish({
         destination: `/app/groups/${groupId}/chat.send`,
-        body: JSON.stringify({ content }),
+        body: JSON.stringify(payload),
+      });
+    },
+
+    sendTyping(groupId, typing) {
+      if (!connected || !groupId || disposed) return;
+      client.publish({
+        destination: `/app/groups/${groupId}/typing`,
+        body: JSON.stringify({ typing: Boolean(typing) }),
       });
     },
 
@@ -226,6 +249,10 @@ export function createChatSocket({
       });
     },
 
+    setSummaryListener(fn) {
+      summaryListener = fn ?? null;
+    },
+
     isConnected() {
       return connected;
     },
@@ -236,14 +263,10 @@ export function createChatSocket({
       connected = false;
       page?.removeEventListener('visibilitychange', reportVisibility);
       clearGroupSubscriptions();
-      if (errorSub) {
-        try {
-          errorSub.unsubscribe();
-        } catch {
-          // Ignore
-        }
-        errorSub = null;
-      }
+      errorSub = safeUnsub(errorSub);
+      ackSub = safeUnsub(ackSub);
+      summarySub = safeUnsub(summarySub);
+      summaryListener = null;
       activeGroupId = null;
       handlers = null;
       client.deactivate();

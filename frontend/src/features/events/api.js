@@ -20,6 +20,19 @@ export async function getEvent(eventId) {
   return unwrap(await request(`/events/${encodeURIComponent(eventId)}`));
 }
 
+/** PUT /api/events/{eventId}: updates/reschedules an event (creator only). */
+export async function updateEvent(eventId, payload) {
+  return unwrap(await request(`/api/events/${encodeURIComponent(eventId)}`, {
+    method: 'PUT',
+    body: payload,
+  }));
+}
+
+/** GET /events/{eventId}/occurrences?count: DST-safe occurrences in the event's time zone. */
+export async function getEventOccurrences(eventId, count = 5) {
+  return unwrap(await request(`/events/${encodeURIComponent(eventId)}/occurrences?count=${count}`));
+}
+
 /** GET /groups/{groupId}/events?page&size: lists events for a group. */
 export async function getGroupEvents(groupId, { page = 0, size = 20 } = {}) {
   return unwrap(await request(

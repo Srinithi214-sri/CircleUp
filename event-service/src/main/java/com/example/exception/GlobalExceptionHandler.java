@@ -65,6 +65,11 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "INVALID_EVENT_STATE", ex.getMessage());
     }
 
+    @ExceptionHandler(RsvpDeadlinePassedException.class)
+    public ResponseEntity<ProblemDetail> deadlinePassed(RsvpDeadlinePassedException ex) {
+        return problem(HttpStatus.CONFLICT, "RSVP_DEADLINE_PASSED", ex.getMessage());
+    }
+
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     public ResponseEntity<ProblemDetail> optimisticConflict(ObjectOptimisticLockingFailureException ex) {
         return problem(HttpStatus.CONFLICT, "CONCURRENT_MODIFICATION",

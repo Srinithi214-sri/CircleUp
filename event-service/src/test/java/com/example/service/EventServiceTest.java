@@ -19,6 +19,7 @@ import com.example.dto.EventResponse;
 import com.example.dto.PageResponse;
 import com.example.dto.UpdateEventRequest;
 import com.example.entity.Event;
+import com.example.entity.EventRsvp;
 import com.example.entity.EventStatus;
 import com.example.entity.RsvpStatus;
 import com.example.exception.EventAlreadyCancelledException;
@@ -112,15 +113,45 @@ class EventServiceTest {
     }
 
     @Test
-    void otherEditsDoNotNotify() {
+    void reschedulingDateNotifiesAndDescriptionOnlyEditDoesNotNotify() {
         Event event = scheduledEvent(groupId, userId, Instant.now().plus(1, ChronoUnit.DAYS));
         when(eventRepository.findByIdForUpdate(event.getEventId())).thenReturn(Optional.of(event));
         when(eventRepository.saveAndFlush(event)).thenReturn(event);
         when(rsvpRepository.countByEventIdsAndStatus(List.of(event.getEventId()))).thenReturn(List.of());
 
-        service.updateEvent(event.getEventId(), updateRequest(Instant.now().plus(3, ChronoUnit.DAYS), null));
-
+        // Same start/end/location -> description/title-only edit does not notify.
+        UpdateEventRequest descOnly = updateRequest(event.getStartDateTime(), null);
+        descOnly.setEndDateTime(event.getEndDateTime());
+        descOnly.setLocation(event.getLocation());
+        service.updateEvent(event.getEventId(), descOnly);
         verifyNoInteractions(eventNotifier);
+
+        // Rescheduling start time -> notifies attendees.
+        service.updateEvent(event.getEventId(), updateRequest(Instant.now().plus(3, ChronoUnit.DAYS), null));
+        verify(eventNotifier, times(1)).eventRescheduledAfterCommit(eq(event), any());
+    }
+
+    @Test
+    void editingEventKeepsExistingRsvpsIntact() {
+        Event event = scheduledEvent(groupId, userId, Instant.now().plus(1, ChronoUnit.DAYS));
+        event.addRsvp(EventRsvp.create(event, userId, RsvpStatus.YES));
+        event.addRsvp(EventRsvp.create(event, UUID.randomUUID(), RsvpStatus.MAYBE));
+        when(eventRepository.findByIdForUpdate(event.getEventId())).thenReturn(Optional.of(event));
+        when(eventRepository.saveAndFlush(event)).thenReturn(event);
+        when(rsvpRepository.countByEventIdsAndStatus(List.of(event.getEventId()))).thenReturn(List.of());
+
+        UpdateEventRequest req = updateRequest(Instant.now().plus(2, ChronoUnit.DAYS), null);
+        req.setTitle("Renamed Event");
+        req.setLocation("Updated Venue");
+        req.setReminderOffsetsMinutes(List.of(15, 60));
+
+        EventResponse response = service.updateEvent(event.getEventId(), req);
+        assertEquals("Renamed Event", response.title());
+        assertEquals("Updated Venue", response.location());
+        assertEquals(List.of(15, 60), response.reminderOffsetsMinutes());
+        assertEquals(2, event.getRsvps().size());
+        verify(rsvpRepository, never()).delete(any());
+        verify(rsvpRepository, never()).deleteAll(any());
     }
 
     @Test

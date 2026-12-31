@@ -6,13 +6,25 @@ export default function MessageList({
   groupId,
   messages,
   myId,
+  members,
+  receipts,
   loading,
   loadingOlder,
   hasMore,
   votingEventId,
+  activeCallsByEvent,
+  eventMetaById,
+  nowMs,
   onLoadOlder,
   onVoteRsvp,
   onViewResponses,
+  onEditEvent,
+  onStartEventCall,
+  onJoinEventCall,
+  onReply,
+  onEdit,
+  onDelete,
+  onReport,
 }) {
   const containerRef = useRef(null);
   const endRef = useRef(null);
@@ -31,13 +43,10 @@ export default function MessageList({
     const firstId = messages[0]?.id ?? null;
 
     if (prev.groupId !== groupId && messages.length > 0) {
-      // Initial load for a newly selected group: jump to latest message.
       el.scrollTop = el.scrollHeight;
     } else if (prev.firstId !== null && firstId !== null && Number(firstId) < Number(prev.firstId)) {
-      // Older messages prepended: preserve viewport position.
       el.scrollTop = el.scrollHeight - prev.height;
     } else if (messages.length > prev.count && prev.wasNearBottom) {
-      // New message arrived while near bottom: keep scrolling down smoothly.
       endRef.current?.scrollIntoView?.({ behavior: 'smooth' });
     }
 
@@ -87,12 +96,24 @@ export default function MessageList({
           <ul className="chat-day__list">
             {day.items.map((msg) => (
               <MessageItem
-                key={msg.id}
+                key={msg.clientMessageId || msg.id}
                 message={msg}
                 myId={myId}
+                members={members}
+                receipts={receipts}
                 votingEventId={votingEventId}
+                activeCallsByEvent={activeCallsByEvent}
+                eventMetaById={eventMetaById}
+                nowMs={nowMs}
                 onVoteRsvp={onVoteRsvp}
                 onViewResponses={onViewResponses}
+                onEditEvent={onEditEvent}
+                onStartEventCall={onStartEventCall}
+                onJoinEventCall={onJoinEventCall}
+                onReply={onReply}
+                onEdit={onEdit}
+                onDelete={onDelete}
+                onReport={onReport}
               />
             ))}
           </ul>

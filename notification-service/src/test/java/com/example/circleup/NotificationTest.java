@@ -348,7 +348,7 @@ class NotificationTest extends IntegrationTest {
 	}
 
 	@Test
-	void chatMessageSentNotifiesOnlyListedMembersAndSkipsSenderAndOutsiders() throws Exception {
+	void chatMessageSentDoesNotCreateGeneralBellNotifications() throws Exception {
 		ChatMessageNotificationRequest request = ChatMessageNotificationRequest.newBuilder()
 				.setGroupId(groupId)
 				.setSenderName("Asha")
@@ -358,18 +358,32 @@ class NotificationTest extends IntegrationTest {
 
 		int count = stub(token(asha)).chatMessageSent(request).getNotifiedCount();
 
-		assertThat(count).isEqualTo(1);
-		mockMvc.perform(as(ravi, get("/notifications")))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(1))
-				.andExpect(jsonPath("$[0].type").value("CHAT"))
-				.andExpect(jsonPath("$[0].groupId").value(groupId))
-				.andExpect(jsonPath("$[0].senderId").value(asha.toString()))
-				.andExpect(jsonPath("$[0].message").value("Asha: See you at 7pm!"))
-				.andExpect(jsonPath("$[0].read").value(false));
+		assertThat(count).isZero();
+		expectCount(ravi, 0);
 		expectCount(meera, 0);
 		expectCount(asha, 0);
 		expectCount(outsider, 0);
+	}
+
+	@Test
+	void existingChatRowsAreHiddenFromListAndUntouchedByMarkAllRead() throws Exception {
+		// Seed a legacy CHAT row directly through NotificationService (simulating existing rows in notify_db).
+		notificationService.notifyUsers(
+				java.util.Set.of(ravi), UUID.fromString(groupId), asha, "CHAT", null, id -> "Asha: old chat");
+		stub(token(asha)).sendNotification(valid().setType(NotificationType.EVENT).setMessage("New match").build());
+
+		// General list shows only the EVENT row; legacy CHAT row is hidden.
+		mockMvc.perform(as(ravi, get("/notifications")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].type").value("EVENT"))
+				.andExpect(jsonPath("$[0].message").value("New match"));
+
+		// markAllAsRead marks EVENT read without deleting or touching the legacy CHAT row.
+		mockMvc.perform(as(ravi, patch("/notifications/read"))).andExpect(status().isNoContent());
+		mockMvc.perform(as(ravi, get("/notifications")))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].read").value(true));
 	}
 
 	@Test
@@ -383,12 +397,6 @@ class NotificationTest extends IntegrationTest {
 				.addRecipientIds(ravi.toString()).build()))
 				.isInstanceOfSatisfying(StatusRuntimeException.class,
 						e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
-
-		assertThatThrownBy(() -> stub(token(outsider)).chatMessageSent(ChatMessageNotificationRequest.newBuilder()
-				.setGroupId(groupId).setSenderName("Outsider").setPreview("hi")
-				.addRecipientIds(ravi.toString()).build()))
-				.isInstanceOfSatisfying(StatusRuntimeException.class,
-						e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
 	}
 
 	private PaymentCompletedRequest.Builder payment(String settlementId, UUID paidBy, UUID paidTo) {

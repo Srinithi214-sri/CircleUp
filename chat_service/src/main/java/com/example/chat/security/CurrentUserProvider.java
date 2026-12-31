@@ -23,7 +23,8 @@ public class CurrentUserProvider {
         Object value = jwt.getClaims().get("userId");
         try {
             String displayName = extractDisplayName(jwt);
-            return new AuthenticatedUser(UUID.fromString(String.valueOf(value)), displayName, jwt.getTokenValue());
+            String role = extractRole(jwt);
+            return new AuthenticatedUser(UUID.fromString(String.valueOf(value)), displayName, role, jwt.getTokenValue());
         } catch (IllegalArgumentException exception) {
             throw new AuthenticationCredentialsNotFoundException("JWT is missing a valid userId claim", exception);
         }
@@ -39,5 +40,14 @@ public class CurrentUserProvider {
             return subject.trim();
         }
         return null;
+    }
+
+    public static String extractRole(Jwt jwt) {
+        String role = jwt.getClaimAsString("role");
+        if (role == null || role.isBlank()) {
+            return null;
+        }
+        String trimmed = role.trim().toUpperCase();
+        return trimmed.startsWith("ROLE_") ? trimmed.substring(5) : trimmed;
     }
 }

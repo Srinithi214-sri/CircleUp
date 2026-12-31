@@ -52,6 +52,7 @@ import com.nimbusds.jwt.SignedJWT;
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.flyway.enabled=false",
         "eureka.client.enabled=false",
         "circleup.events.enabled=false",
         "chat.cache.enabled=false",

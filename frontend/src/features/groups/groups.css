@@ -166,9 +166,40 @@
   margin: 0 -8px;
 }
 
+.side__filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -10px;
+}
+
+.side__chip {
+  padding: 5px 12px;
+  border: 1px solid rgba(251, 243, 240, 0.28);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--on-blue-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.side__chip:hover {
+  background: var(--veil-12);
+  color: var(--paper);
+}
+
+.side__chip.is-active {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--blue);
+}
+
 .side__circle {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-columns: 40px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   padding: 10px;
@@ -190,6 +221,16 @@
 .side__circle-text {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.side__circle-top,
+.side__circle-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -204,9 +245,58 @@
   font-weight: 600;
 }
 
+.side__circle-time {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--on-blue-muted);
+}
+
+.side__circle-time.is-unread {
+  color: #86efac;
+  font-weight: 700;
+}
+
 .side__circle-meta {
   font-size: 13px;
   color: var(--on-blue-muted);
+}
+
+.side__circle.has-unread .side__circle-meta {
+  color: var(--paper);
+  font-weight: 500;
+}
+
+.side__unread-badge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.side__action-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.side__unread-badge--action {
+  position: absolute;
+  top: -7px;
+  right: -13px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 10.5px;
+  box-shadow: 0 0 0 2px var(--blue);
 }
 
 .side__circle-role {
@@ -266,6 +356,12 @@
 .side__action:hover:not(:disabled) {
   color: var(--paper);
   background: rgba(251, 243, 240, 0.22);
+}
+
+.side__action.is-active {
+  color: var(--paper);
+  background: rgba(251, 243, 240, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(251, 243, 240, 0.35);
 }
 
 .side__action:disabled {

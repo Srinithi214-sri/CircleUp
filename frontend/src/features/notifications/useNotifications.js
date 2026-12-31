@@ -47,7 +47,8 @@ export function useNotifications(token, { onAccessEnded, onGroupChanged }) {
     // On its own: if the settings can't load, the list still should
     getPreferences(token).then(setPreferences, () => {});
     try {
-      setItems(await getNotifications(token));
+      const serverItems = (await getNotifications(token)).filter((n) => n?.type !== 'CHAT');
+      setItems(serverItems);
     } catch (err) {
       if (!onAuthError(err)) setError(err);
     }
@@ -69,6 +70,7 @@ export function useNotifications(token, { onAccessEnded, onGroupChanged }) {
       },
       onUpdate: (message) => {
         if (message.type === 'NOTIFICATION_CREATED' && message.payload?.id) {
+          if (message.payload.type === 'CHAT') return;
           setItems((current) => {
             const list = current ?? [];
             if (list.some((n) => n.id === message.payload.id)) return list;
@@ -106,6 +108,7 @@ export function useNotifications(token, { onAccessEnded, onGroupChanged }) {
       const setRead = (read) =>
         setItems((current) => current?.map((n) => (n.id === notification.id ? { ...n, read } : n)) ?? current);
       setRead(true);
+      if (notification._local) return;
       try {
         await markNotificationRead(token, notification.id);
       } catch (err) {
@@ -134,8 +137,8 @@ export function useNotifications(token, { onAccessEnded, onGroupChanged }) {
     });
   };
 
-  // The bell's number: muted circles don't count
-  const unread = items?.filter((n) => !n.read && !isMuted(n.groupId)).length ?? 0;
+  // The bell's number: muted circles and CHAT messages don't count (chat unread lives on group rows).
+  const unread = items?.filter((n) => !n.read && n.type !== 'CHAT' && !isMuted(n.groupId)).length ?? 0;
   return {
     items, error, status, unread, reload, markRead, markAllRead,
     preferences, isMuted, setTypeEnabled, setMuted,

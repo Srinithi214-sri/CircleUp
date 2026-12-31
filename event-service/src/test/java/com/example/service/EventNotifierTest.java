@@ -85,7 +85,7 @@ class EventNotifierTest {
         SendNotificationRequest request = sent();
         assertEquals(groupId.toString(), request.getGroupId());
         assertEquals(NotificationType.EVENT, request.getType());
-        assertEquals("New event: CircleUp meetup (28 Dec, 18:00)", request.getMessage());
+        assertEquals("New event: CircleUp meetup (28 Dec, 18:00 UTC)", request.getMessage());
         assertEquals(eventId.toString(), request.getReferenceId());
     }
 
@@ -93,14 +93,14 @@ class EventNotifierTest {
     void cancelledEventSaysSo() {
         notifier.eventCancelledAfterCommit(meetup());
 
-        assertEquals("Event cancelled: CircleUp meetup (28 Dec, 18:00)", sent().getMessage());
+        assertEquals("Event cancelled: CircleUp meetup (28 Dec, 18:00 UTC)", sent().getMessage());
     }
 
     @Test
     void deletedEventSaysSo() {
         notifier.eventDeletedAfterCommit(meetup());
 
-        assertEquals("Event deleted: CircleUp meetup (28 Dec, 18:00)", sent().getMessage());
+        assertEquals("Event deleted: CircleUp meetup (28 Dec, 18:00 UTC)", sent().getMessage());
     }
 
     @Test
@@ -111,7 +111,7 @@ class EventNotifierTest {
         verify(notifications, never()).sendNotification(any());
 
         TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
-        assertEquals("New event: CircleUp meetup (28 Dec, 18:00)", sent().getMessage());
+        assertEquals("New event: CircleUp meetup (28 Dec, 18:00 UTC)", sent().getMessage());
     }
 
     @Test
@@ -180,6 +180,6 @@ class EventNotifierTest {
 
         TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
         verify(notifications).withInterceptors(any(ClientInterceptor[].class));
-        assertEquals("New event: CircleUp meetup (28 Dec, 18:00)", sent().getMessage());
+        assertEquals("New event: CircleUp meetup (28 Dec, 18:00 UTC)", sent().getMessage());
     }
 }

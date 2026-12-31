@@ -5,6 +5,7 @@ import AuthLayout from './components/AuthLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import IncomingCall from './features/calls/IncomingCall.jsx';
+import CallHistoryPage from './features/calls/CallHistoryPage.jsx';
 import ExpensesRoutes from './features/expenses/ExpensesRoutes.jsx';
 import MediaRoutes from './features/media/MediaRoutes.jsx';
 import GroupsLayout from './features/groups/GroupsLayout.jsx';
@@ -12,6 +13,7 @@ import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
 import CircleRoute from './features/groups/pages/CirclePage.jsx';
 import JoinPage from './features/groups/pages/JoinPage.jsx';
 import InvitePage from './features/groups/pages/InvitePage.jsx';
+import ModerationPage from './features/chat/pages/ModerationPage.jsx';
 
 // Loaded only when someone opens a call: LiveKit is large
 const CallPage = lazy(() => import('./features/calls/CallPage.jsx'));
@@ -53,6 +55,7 @@ export default function App() {
         <Route element={<IncomingCall />}>
           <Route element={<GroupsLayout />}>
             <Route path="/dashboard" element={<NoCirclePage />} />
+            <Route path="/calls" element={<CallHistoryPage />} />
             <Route path="/groups/:groupId" element={<CircleRoute />} />
           </Route>
           <Route path="/groups/:groupId/expenses/*" element={<ExpensesRoutes />} />
@@ -63,7 +66,9 @@ export default function App() {
         <Route path="/join/:code" element={<JoinPage />} />
         {/* A personal invite link from an email or a phone message */}
         <Route path="/invite/:token" element={<InvitePage />} />
+        <Route path="/moderation" element={<ModerationPage />} />
         <Route path="/groups/:groupId/call" element={<Suspense fallback={null}><CallPage /></Suspense>} />
+        <Route path="/calls/:callId" element={<Suspense fallback={null}><CallPage /></Suspense>} />
       </Route>
       <Route path="*" element={<Navigate to={readSession() ? '/dashboard' : '/login'} replace />} />
     </Routes>

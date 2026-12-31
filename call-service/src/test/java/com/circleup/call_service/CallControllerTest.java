@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,8 +25,18 @@ import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.SignedJWT;
 
-@SpringBootTest(properties = {"livekit.url=wss://test.livekit.cloud", "livekit.api-key=test-key",
-        "livekit.api-secret=" + CallControllerTest.SECRET})
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:call-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.flyway.enabled=false",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "call.scheduler.enabled=false",
+        "livekit.url=wss://test.livekit.cloud",
+        "livekit.api-key=test-key",
+        "livekit.api-secret=" + CallControllerTest.SECRET
+})
 @AutoConfigureMockMvc
 class CallControllerTest {
 
@@ -37,6 +48,9 @@ class CallControllerTest {
 
     @MockitoBean
     private GroupMembershipClient groups;
+
+    @MockitoBean
+    private EventAccessClient eventAccess;
 
     // Would need Valkey
     @MockitoBean
@@ -79,5 +93,28 @@ class CallControllerTest {
     @Test
     void withoutALoginItIs401() throws Exception {
         mvc.perform(post("/calls/{id}/join", GROUP)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/calls/active")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/calls/history")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void callHistoryEndpointReturnsPageForAuthenticatedUser() throws Exception {
+        mvc.perform(get("/api/calls/history")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .header("Authorization", TestJwt.bearer(TestJwt.validToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10));
+    }
+
+    @Test
+    void activeCallsEndpointReturnsJsonForAuthenticatedUser() throws Exception {
+        mvc.perform(get("/api/calls/active")
+                        .param("groupId", GROUP.toString())
+                        .header("Authorization", TestJwt.bearer(TestJwt.validToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
     }
 }

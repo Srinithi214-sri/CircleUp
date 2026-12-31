@@ -1,11 +1,9 @@
 package com.example.chat.security;
 
-import java.util.UUID;
 import java.io.IOException;
-import java.util.List;
+import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -18,9 +16,6 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -31,7 +26,9 @@ public class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
-                .cors(Customizer.withDefaults())
+                // CORS is handled centrally by APISIX (api-gateway/apisix.yaml); enabling it here too
+                // produces duplicate Access-Control-Allow-Origin headers that browsers reject.
+                .cors(cors -> cors.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // WebSocket's HTTP upgrade is allowed through; STOMP CONNECT authenticates before any frame is accepted.
                 .authorizeHttpRequests(auth -> auth
@@ -46,19 +43,6 @@ public class SecurityConfiguration {
                                 response, objectMapper, HttpStatus.FORBIDDEN,
                                 "You are not authorized to perform this operation")))
                 .build();
-    }
-
-    @Bean
-    CorsConfigurationSource corsConfigurationSource(
-            @Value("${chat.websocket.allowed-origins}") List<String> allowedOrigins) {
-        CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(allowedOrigins);
-        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-        configuration.setAllowCredentials(false);
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", configuration);
-        return source;
     }
 
     private void writeProblem(HttpServletResponse response, ObjectMapper objectMapper,

@@ -6,6 +6,7 @@ public enum MessageType {
     EXPENSE_ACTIVITY,
     SETTLEMENT_ACTIVITY,
     EVENT_ACTIVITY,
+    ATTACHMENT,
     /** A line written by the app itself, such as "Asha started a call". People can't send these. */
     SYSTEM;
 

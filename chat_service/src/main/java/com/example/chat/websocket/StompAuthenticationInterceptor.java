@@ -59,12 +59,13 @@ public class StompAuthenticationInterceptor implements ChannelInterceptor {
             Jwt jwt = jwtDecoder.decode(token);
             UUID userId = UUID.fromString(jwt.getClaimAsString("userId"));
             String displayName = CurrentUserProvider.extractDisplayName(jwt);
+            String role = CurrentUserProvider.extractRole(jwt);
             // The token is forwarded to other services for as long as the connection lasts, so the
             // connection must not outlive it. The browser reconnects with a new one.
             if (sessionId != null && jwt.getExpiresAt() != null) {
                 scheduler.schedule(() -> sessionRegistry.closeExpired(sessionId), jwt.getExpiresAt());
             }
-            return new AuthenticatedUser(userId, displayName, token);
+            return new AuthenticatedUser(userId, displayName, role, token);
         } catch (RuntimeException exception) {
             // Never include token data or decoder details in the client-facing error.
             throw new AccessDeniedException("The STOMP bearer token is invalid or expired");

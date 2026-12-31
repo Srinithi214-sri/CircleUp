@@ -38,6 +38,7 @@ function CirclePage({ groupId }) {
     liveStatus,
     chatSocket,
     chatStatus,
+    markSummaryRead,
     notifications,
   } = useOutletContext();
 
@@ -216,6 +217,9 @@ function CirclePage({ groupId }) {
           session={session}
           chatSocket={chatSocket}
           connectionStatus={chatStatus}
+          subscribeGroup={subscribeGroup}
+          liveStatus={liveStatus}
+          onGroupRead={markSummaryRead}
           notifications={notifications}
           planEventOpen={planEventOpen}
           onPlanEvent={openPlanEvent}

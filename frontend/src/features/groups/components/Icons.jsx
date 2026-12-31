@@ -102,3 +102,27 @@ export const PinIcon = (p) => (
     <circle cx="12" cy="10" r="2.5" />
   </svg>
 );
+
+export const PhoneIcon = (p) => (
+  <svg {...base} width={20} height={20} {...p}>
+    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.63 2.63a2 2 0 0 1-.45 2.11L8.09 9.66a16 16 0 0 0 6.25 6.25l1.2-1.2a2 2 0 0 1 2.11-.45c.85.3 1.73.51 2.63.63A2 2 0 0 1 22 16.92Z" />
+  </svg>
+);
+
+export const CallOutgoingIcon = (p) => (
+  <svg {...base} width={14} height={14} {...p}>
+    <path d="M7 17 17 7M9 7h8v8" />
+  </svg>
+);
+
+export const CallIncomingIcon = (p) => (
+  <svg {...base} width={14} height={14} {...p}>
+    <path d="M17 7 7 17M15 17H7V9" />
+  </svg>
+);
+
+export const CallMissedIcon = (p) => (
+  <svg {...base} width={14} height={14} {...p}>
+    <path d="m7 7 10 10M17 7 7 17" />
+  </svg>
+);

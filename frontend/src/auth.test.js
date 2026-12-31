@@ -90,6 +90,7 @@ describe('frontend authentication & token handling', () => {
       email: 'alice@example.com',
       userId: 'uuid-123',
       name: 'Alice',
+      role: null,
     });
 
     clearToken();
