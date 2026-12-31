@@ -109,6 +109,7 @@ class GroupEventListenerTest extends IntegrationTest {
 		UUID asha = UUID.randomUUID();
 		UUID ravi = UUID.randomUUID();
 		UUID meera = UUID.randomUUID();
+		UUID callId = UUID.randomUUID();
 		WebPushService webPush = mock(WebPushService.class);
 		GroupChangeNotifier notifier = new GroupChangeNotifier(notificationService, webPush);
 		StringRedisTemplate redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
@@ -118,9 +119,10 @@ class GroupEventListenerTest extends IntegrationTest {
 				"groupId", groupId.toString(),
 				"userId", asha.toString(),
 				"name", "Asha",
+				"callId", callId.toString(),
 				"members", ravi + "," + meera)));
 
-		verify(webPush).sendCallStartedLater(groupId, asha, "Asha", Set.of(ravi, meera));
+		verify(webPush).sendCallStartedLater(groupId, callId.toString(), asha, "Asha", Set.of(ravi, meera));
 		assertThat(countFor(groupId)).isZero();
 	}
 

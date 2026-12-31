@@ -14,6 +14,7 @@ import java.security.spec.ECPrivateKeySpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -133,20 +134,24 @@ public class WebPushService {
     }
 
     //High-urgency, short-TTL push for an incoming call. Not saved in the bell, so it skips the caller,
-    //anyone who turned CALL off, and anyone who muted the circle.
-    public void sendCallStartedLater(UUID groupId, UUID callerId, String callerName, Set<UUID> recipients) {
+    //anyone who turned CALL off, and anyone who muted the circle. callId is null for a circle's own call.
+    public void sendCallStartedLater(UUID groupId, String callId, UUID callerId, String callerName,
+            Set<UUID> recipients) {
         Set<UUID> targets = new HashSet<>(recipients);
         targets.remove(callerId);
         if (keys == null || targets.isEmpty()) {
             return;
         }
         String name = callerName == null || callerName.isBlank() ? "Someone" : callerName;
-        Map<String, String> message = Map.of(
-                "id", "call-" + groupId,
+        Map<String, String> message = new HashMap<>(Map.of(
+                "id", "call-" + (callId == null ? groupId : callId),
                 "type", "CALL_STARTED",
                 "groupId", groupId.toString(),
                 "callerName", name,
-                "message", name + " is calling");
+                "message", name + " is calling"));
+        if (callId != null) {
+            message.put("callId", callId);
+        }
         inBackground(() -> sendToMany(CALL_TYPE, groupId, targets, message, Duration.ofSeconds(CALL_TTL_SECONDS), true));
     }
 

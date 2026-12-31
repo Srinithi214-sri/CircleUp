@@ -39,7 +39,9 @@ public class GroupChangeNotifier {
             Set<UUID> recipients = parseIds(callMembers);
             UUID groupId = UUID.fromString(fields.get("groupId"));
             UUID callerId = UUID.fromString(caller);
-            webPush.sendCallStartedLater(groupId, callerId, nameOrSomeone(fields.get("name")), recipients);
+            //Only an event's call has a callId here; the pop-up then opens that call instead of the circle's own
+            webPush.sendCallStartedLater(groupId, fields.get("callId"), callerId,
+                    nameOrSomeone(fields.get("name")), recipients);
             return;
         }
         String members = fields.get("members");

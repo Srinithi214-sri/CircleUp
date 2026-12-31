@@ -104,7 +104,7 @@ class WebPushTest extends IntegrationTest {
 		pushServerAnswers(201);
 		subscribe(ravi, endpoint).andExpect(status().isNoContent());
 
-		webPushService.sendCallStartedLater(groupId, meera, "Meera", Set.of(ravi, meera));
+		webPushService.sendCallStartedLater(groupId, null, meera, "Meera", Set.of(ravi, meera));
 
 		ArgumentCaptor<HttpRequest> sent = ArgumentCaptor.forClass(HttpRequest.class);
 		verify(httpClient, timeout(5000)).sendAsync(sent.capture(), any());
@@ -121,7 +121,7 @@ class WebPushTest extends IntegrationTest {
 		mockMvc.perform(as(ravi, put("/notifications/preferences/disabled-types"))
 				.content("{\"disabledTypes\": [\"CALL\"]}")).andExpect(status().isOk());
 
-		webPushService.sendCallStartedLater(groupId, meera, "Meera", Set.of(ravi));
+		webPushService.sendCallStartedLater(groupId, null, meera, "Meera", Set.of(ravi));
 		verify(httpClient, after(500).never()).sendAsync(any(), any());
 
 		mockMvc.perform(as(ravi, put("/notifications/preferences/disabled-types"))
@@ -129,7 +129,7 @@ class WebPushTest extends IntegrationTest {
 		mockMvc.perform(as(ravi, put("/notifications/preferences/muted-groups/" + groupId)))
 				.andExpect(status().isNoContent());
 
-		webPushService.sendCallStartedLater(groupId, meera, "Meera", Set.of(ravi));
+		webPushService.sendCallStartedLater(groupId, null, meera, "Meera", Set.of(ravi));
 		verify(httpClient, after(500).never()).sendAsync(any(), any());
 	}
 
