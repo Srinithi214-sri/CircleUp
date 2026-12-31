@@ -1,16 +1,5 @@
 package com.circleup.expense_service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -29,11 +18,21 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -226,14 +225,14 @@ class PersistenceIntegrationTest {
     @Nested
     class Migration {
 
-        @Test
-        void v1ToV4AreApplied() {
-            List<String> versions = jdbc.queryForList(
-                    "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                    String.class);
+      @Test
+        void v1ToV5AreApplied() {
+                List<String> versions = jdbc.queryForList(
+            "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+            String.class);
 
-            assertThat(versions).containsExactly("1", "2", "3", "4");
-        }
+    assertThat(versions).containsExactly("1", "2", "3", "4", "5");
+}
 
         @Test
         void idempotencyKeyIsANullableColumnThatIsUniquePerGroup() {
