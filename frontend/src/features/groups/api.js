@@ -32,21 +32,6 @@ export async function deleteCircle(token, groupId) {
   await request(`/groups/${id(groupId)}`, { method: 'DELETE', token });
 }
 
-/** POST /groups/join: 404 when no circle has that code, 409 when you're already in it or it's full. */
-export async function joinCircle(token, inviteCode) {
-  return parse(await request('/groups/join', { method: 'POST', token, body: { inviteCode } }));
-}
-
-/** GET /groups/{id}/invite: { inviteCode }. Owner and admins only. */
-export async function getInviteCode(token, groupId) {
-  return parse(await request(`/groups/${id(groupId)}/invite`, { token }));
-}
-
-/** POST /groups/{id}/invite: a new code; the old one stops working. Owner and admins only. */
-export async function renewInviteCode(token, groupId) {
-  return parse(await request(`/groups/${id(groupId)}/invite`, { method: 'POST', token }));
-}
-
 /**
  * POST /groups/{id}/invites with { email } or { phone }: a personal invite link that works once and lasts 7 days.
  * Email: group-service emails the link itself, and only the account with that address can use it.

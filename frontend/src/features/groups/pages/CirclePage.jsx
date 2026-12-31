@@ -6,10 +6,10 @@ import LocationSharing from '../../locations/LocationSharing.jsx';
 import { useGroupLocations } from '../../locations/useGroupLocations.js';
 import { useGroupPins } from '../../locations/useGroupPins.js';
 import GroupChatPanel from '../../chat/components/GroupChatPanel.jsx';
-import { getCircle, getInviteCode } from '../api.js';
+import { getCircle } from '../api.js';
 import { EditCircleDialog } from '../components/CircleDialogs.jsx';
 import { ChatIcon, ChevronLeftIcon, ImageIcon, PeopleIcon, PinIcon, VideoIcon } from '../components/Icons.jsx';
-import { InviteDialog, InvitePill } from '../components/InviteCode.jsx';
+import { InviteDialog } from '../components/InviteCode.jsx';
 import MembersPanel from '../components/MembersPanel.jsx';
 import { CIRCLE_GONE, describeError } from '../errors.js';
 import { lower, memberCount, yourRoleText } from '../format.js';
@@ -71,13 +71,7 @@ function CirclePage({ groupId }) {
 
   const me = circle.data?.members.find((m) => lower(m.userId) === myId);
   const myRole = me?.role ?? 'MEMBER';
-  const canSeeCode = myRole === 'OWNER' || myRole === 'ADMIN';
-
-  const loadCode = useCallback(
-    () => (canSeeCode ? getInviteCode(session.token, groupId) : Promise.resolve(null)),
-    [canSeeCode, session.token, groupId],
-  );
-  const code = useLoad(loadCode);
+  const canInvite = myRole === 'OWNER' || myRole === 'ADMIN';
 
   const live = useGroupLocations(groupId, session.token, subscribeGroup, liveStatus);
   const members = circle.data?.members;
@@ -101,9 +95,8 @@ function CirclePage({ groupId }) {
 
   const changed = useCallback(() => {
     circle.reload();
-    code.reload();
     reloadCircles();
-  }, [circle, code, reloadCircles]);
+  }, [circle, reloadCircles]);
 
   const left = useCallback(() => {
     setMembersOpen(false);
@@ -153,7 +146,6 @@ function CirclePage({ groupId }) {
           </p>
         </div>
         <div className="circle__header-actions">
-          {canSeeCode && code.data?.inviteCode && <InvitePill code={code.data.inviteCode} />}
           <Link className="pill-button pill-button--outline" to={`${base}/call`}>
             <VideoIcon />
             Call
@@ -254,11 +246,9 @@ function CirclePage({ groupId }) {
         onClose={closeInvite}
         token={session.token}
         circle={data}
-        code={code.data?.inviteCode}
-        canSee={canSeeCode}
+        canSee={canInvite}
         ownerName={owner?.name}
         inviterName={session.name}
-        onRenewed={code.reload}
       />
     </main>
   );

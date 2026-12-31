@@ -11,7 +11,6 @@ import MediaRoutes from './features/media/MediaRoutes.jsx';
 import GroupsLayout from './features/groups/GroupsLayout.jsx';
 import NoCirclePage from './features/groups/pages/NoCirclePage.jsx';
 import CircleRoute from './features/groups/pages/CirclePage.jsx';
-import JoinPage from './features/groups/pages/JoinPage.jsx';
 import InvitePage from './features/groups/pages/InvitePage.jsx';
 import ModerationPage from './features/chat/pages/ModerationPage.jsx';
 
@@ -30,7 +29,7 @@ function ChatGroupRedirect() {
 }
 
 // Anyone without a valid token is sent to log in, and brought back to the page they wanted afterwards
-// (for example an invite link, /join/K7QM3XPA9R).
+// (for example a personal invite link, /invite/<token>).
 function RequireSession() {
   const location = useLocation();
   if (readSession()) return <Outlet />;
@@ -63,7 +62,6 @@ export default function App() {
         </Route>
         <Route path="/chat" element={<Navigate to="/dashboard" replace />} />
         <Route path="/chat/:groupId" element={<ChatGroupRedirect />} />
-        <Route path="/join/:code" element={<JoinPage />} />
         {/* A personal invite link from an email or a phone message */}
         <Route path="/invite/:token" element={<InvitePage />} />
         <Route path="/moderation" element={<ModerationPage />} />

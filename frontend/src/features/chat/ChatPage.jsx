@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router';
 import { logout } from '../../api.js';
 import { readSession } from '../../auth.js';
 import { getMyCircles } from '../groups/api.js';
-import { CreateCircleDialog, JoinCircleDialog } from '../groups/components/CircleDialogs.jsx';
+import { CreateCircleDialog } from '../groups/components/CircleDialogs.jsx';
 import { describeError } from '../groups/errors.js';
 import NotificationsPanel from '../notifications/NotificationsPanel.jsx';
 import { useNotifications } from '../notifications/useNotifications.js';
@@ -43,7 +43,6 @@ export default function ChatPage() {
 
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [joinOpen, setJoinOpen] = useState(false);
 
   const socketRef = useRef(null);
   const selectedIdRef = useRef(routeGroupId ?? null);
@@ -321,10 +320,9 @@ export default function ChatPage() {
     navigate('/login', { replace: true });
   }, [navigate]);
 
-  const handleCreatedOrJoined = useCallback(
+  const handleCreated = useCallback(
     (circle) => {
       setCreateOpen(false);
-      setJoinOpen(false);
       loadCircles();
       navigate(`/chat/${circle.groupId}`);
     },
@@ -351,7 +349,6 @@ export default function ChatPage() {
         totalUnreadNotifications={notifications.unread}
         onSelectGroup={handleSelectGroup}
         onCreateGroup={() => setCreateOpen(true)}
-        onJoinGroup={() => setJoinOpen(true)}
         onOpenNotifications={() => {
           setNotificationsOpen(true);
           notifications.reload();
@@ -388,13 +385,7 @@ export default function ChatPage() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         token={session.token}
-        onCreated={handleCreatedOrJoined}
-      />
-      <JoinCircleDialog
-        open={joinOpen}
-        onClose={() => setJoinOpen(false)}
-        token={session.token}
-        onJoined={handleCreatedOrJoined}
+        onCreated={handleCreated}
       />
     </div>
   );

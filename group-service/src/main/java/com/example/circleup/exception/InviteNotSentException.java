@@ -19,6 +19,6 @@ public class InviteNotSentException extends ResponseStatusException {
     //MAIL_USERNAME / MAIL_APP_PASSWORD are not set on this server -> 503
     public static InviteNotSentException emailNotSetUp() {
         return new InviteNotSentException(HttpStatus.SERVICE_UNAVAILABLE,
-                "Email invites aren't set up on this server. Invite by phone, or share the circle's code.");
+                "Email invites aren't set up on this server. Invite by phone instead.");
     }
 }

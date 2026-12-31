@@ -1,0 +1,22 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/{{groupId}}"
+method: PATCH
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "groupDescription": "Updated by admin Ravi"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{raviToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      pm.test('Description updated', () => pm.expect(pm.response.json().groupDescription).to.eql('Updated by admin Ravi'));
+    language: text/javascript
+order: 16000

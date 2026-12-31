@@ -1,0 +1,24 @@
+$kind: http-request
+url: "{{baseUrl}}/api/locations/pins"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "groupId": "{{groupId}}",
+      "latitude": 15.4909,
+      "longitude": 73.8278
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+      pm.collectionVariables.set('pinId', pm.response.json().pinId);
+    language: text/javascript
+order: 6000

@@ -33,19 +33,15 @@ The dashboard is concept A, "Card thread", from the design canvas. The app says 
 | Address | What you see | Calls |
 | --- | --- | --- |
 | `/dashboard` | Your circles in the blue sidebar; on a wide screen the first one opens | `GET /groups` |
-| `/groups/:groupId` | The circle: header with the invite code, your balance, a thread of what happened, and "Add to this circle" | `GET /groups/{id}`, `GET /groups/{id}/invite` (owner and admins), `GET /api/expenses/group/{id}`, `GET /api/expenses/group/{id}/debts` |
-| `/join/:code` | Joins straight away, then opens the circle. Logged out? Log in first, then it carries on | `POST /groups/join` |
-| `/invite/:token` | A personal invite link (from an email or a phone message). Same as above; if the email invite was for another address, it offers to log in with another account | `POST /groups/invites/{token}/accept` |
+| `/groups/:groupId` | The circle: header, your balance, a thread of what happened, and "Add to this circle" | `GET /groups/{id}`, `GET /api/expenses/group/{id}`, `GET /api/expenses/group/{id}/debts` |
+| `/invite/:token` | A personal invite link (from an email or a phone message). Joins straight away, then opens the circle. Logged out? Log in first, then it carries on; if the email invite was for another address, it offers to log in with another account | `POST /groups/invites/{token}/accept` |
 
 What works, and who can do it (group-service enforces the same rules):
 
 | Action | Where | Who |
 | --- | --- | --- |
 | Create a circle | `+` in the sidebar | anyone |
-| Join with a code | link icon in the sidebar, or an invite link | anyone |
 | Invite someone by email or phone, see and cancel open invites | "Invite" in the sidebar | owner, admins |
-| See and copy the invite code or link | header pill, or "Invite" in the sidebar ("Or share the circle's code") | owner, admins |
-| Make a new code (the old one stops working) | "Invite" in the sidebar | owner, admins |
 | Edit name and description | Members, then Circle settings | owner, admins |
 | Make admin / make member, make owner | Members, then `…` next to a person | owner |
 | Remove someone | Members, then `…` | owner (anyone), admins (members only) |
@@ -73,7 +69,7 @@ src/
     groups/              circles (group-service)
       api.js             every group-service call the screens use
       GroupsLayout.jsx   sidebar + the open circle
-      pages/             NoCirclePage (/dashboard), CirclePage (/groups/:id), JoinPage (/join/:code)
+      pages/             NoCirclePage (/dashboard), CirclePage (/groups/:id), InvitePage (/invite/:token)
       components/        Sidebar, Thread, MembersPanel, InviteCode, CircleDialogs, Dialog, ...
       groups.css         the circle screens' styles
     expenses/            expenses, balances, settling up (expense-service)

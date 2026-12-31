@@ -41,7 +41,7 @@ import com.example.circleup.repository.GroupRepository;
 import jakarta.mail.MessagingException;
 
 //Personal invites: a single-use link for one email address or phone number, valid for 7 days.
-//Only the owner and admins can invite, see the open invites and cancel them, as with the shared code.
+//Only the owner and admins can invite, see the open invites and cancel them.
 //  email  group-service emails the link; only the account with that email address can use it
 //  phone  the link is given to the inviter to send from WhatsApp or Messages; whoever opens it first joins
 @Service

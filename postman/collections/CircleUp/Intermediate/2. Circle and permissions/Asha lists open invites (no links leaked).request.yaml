@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/{{groupId}}/invites"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('Lists the invite without exposing the link', () => {
+        const list = pm.response.json();
+        const found = list.find((i) => i.inviteId === pm.collectionVariables.get('inviteId'));
+        pm.expect(found).to.exist;
+        pm.expect(found.link).to.be.undefined;
+      });
+    language: text/javascript
+order: 6000

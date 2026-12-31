@@ -46,7 +46,6 @@ class GroupMembershipTest extends IntegrationTest {
 		channel = ManagedChannelBuilder.forAddress("localhost", grpcPort).usePlaintext().build();
 		Groups group = new Groups();
 		group.setGroupName("Hikers");
-		group.setInviteCode(UUID.randomUUID().toString().substring(0, 16));
 		group.addMember(owner, "Owner", GroupRole.OWNER);
 		group.addMember(member, "Member", GroupRole.MEMBER);
 		group.setCreatedAt(LocalDate.now());

@@ -1,0 +1,31 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/{{groupId}}/invites"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "phone": "+919876543210"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+
+      pm.test('Returns single-use invite link', () => {
+        const body = pm.response.json();
+        pm.expect(body.channel).to.eql('PHONE');
+        pm.expect(body.link).to.include('/invite/');
+        const token = body.link.split('/invite/')[1];
+        pm.expect(token).to.be.a('string').and.not.empty;
+        pm.collectionVariables.set('inviteId', body.inviteId);
+        pm.collectionVariables.set('inviteToken', token);
+      });
+    language: text/javascript
+order: 5000

@@ -19,7 +19,7 @@ export function clearToken() {
   clearTokens();
 }
 
-// Where to go after logging in, when a logged-out person opened a link such as /join/K7QM3XPA9R.
+// Where to go after logging in, when a logged-out person opened a link such as /invite/<token>.
 // sessionStorage, not router state, so it survives switching between the login and register forms.
 const AFTER_LOGIN_KEY = 'circleup.afterLogin';
 

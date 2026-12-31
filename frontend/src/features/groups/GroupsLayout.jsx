@@ -13,7 +13,7 @@ import '../chat/chat.css';
 import NotificationsPanel from '../notifications/NotificationsPanel.jsx';
 import { useNotifications } from '../notifications/useNotifications.js';
 import { getMyCircles } from './api.js';
-import { CreateCircleDialog, JoinCircleDialog } from './components/CircleDialogs.jsx';
+import { CreateCircleDialog } from './components/CircleDialogs.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import { describeError } from './errors.js';
 import { lower } from './format.js';
@@ -29,7 +29,6 @@ export default function GroupsLayout() {
   const onCallsPage = pathname.startsWith('/calls');
   const [session] = useState(readSession);
   const [createOpen, setCreateOpen] = useState(false);
-  const [joinOpen, setJoinOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [chatStatus, setChatStatus] = useState('connecting');
@@ -156,7 +155,6 @@ export default function GroupsLayout() {
   const opened = useCallback(
     (circle) => {
       setCreateOpen(false);
-      setJoinOpen(false);
       circles.reload();
       navigate(`/groups/${circle.groupId}`);
     },
@@ -170,7 +168,6 @@ export default function GroupsLayout() {
     circles: circles.data,
     reloadCircles: circles.reload,
     openCreate: () => setCreateOpen(true),
-    openJoin: () => setJoinOpen(true),
     inviteOpen,
     closeInvite: () => setInviteOpen(false),
 
@@ -212,7 +209,6 @@ export default function GroupsLayout() {
         selectedId={groupId}
         summaries={summaries}
         onCreate={() => setCreateOpen(true)}
-        onJoin={() => setJoinOpen(true)}
         onInvite={() => setInviteOpen(true)}
         onLogOut={logOut}
         unread={notifications.unread}
@@ -232,7 +228,6 @@ export default function GroupsLayout() {
       />
 
       <CreateCircleDialog open={createOpen} onClose={() => setCreateOpen(false)} token={session.token} onCreated={opened} />
-      <JoinCircleDialog open={joinOpen} onClose={() => setJoinOpen(false)} token={session.token} onJoined={opened} />
     </div>
   );
 }

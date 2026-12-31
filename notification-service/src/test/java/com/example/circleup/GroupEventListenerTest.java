@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -24,6 +25,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import com.example.circleup.events.GroupChangeNotifier;
 import com.example.circleup.events.GroupEventListener;
 import com.example.circleup.model.Notification;
+import com.example.circleup.push.WebPushService;
 import com.example.circleup.repository.NotificationRepository;
 import com.example.circleup.service.NotificationService;
 
@@ -87,6 +89,27 @@ class GroupEventListenerTest extends IntegrationTest {
 		assertThat(after(asha, "Asha", everyone, Map.of("type", "GROUP_DELETED")))
 				.isEqualTo(Map.of(ravi, "Asha deleted Trip", meera, "Asha deleted Trip"));
 		assertThat(after(asha, "Asha", everyone, Map.of("type", "CALL_STARTED"))).isEmpty();
+	}
+
+	@Test
+	void dispatchesCallStartedToWebPushWithoutSavingABellNotification() {
+		UUID groupId = UUID.randomUUID();
+		UUID asha = UUID.randomUUID();
+		UUID ravi = UUID.randomUUID();
+		UUID meera = UUID.randomUUID();
+		WebPushService webPush = mock(WebPushService.class);
+		GroupChangeNotifier notifier = new GroupChangeNotifier(notificationService, webPush);
+		StringRedisTemplate redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
+
+		new GroupEventListener(notificationService, notifier, redis).onMessage(event(Map.of(
+				"type", "CALL_STARTED",
+				"groupId", groupId.toString(),
+				"userId", asha.toString(),
+				"name", "Asha",
+				"members", ravi + "," + meera)));
+
+		verify(webPush).sendCallStartedLater(groupId, asha, "Asha", Set.of(ravi, meera));
+		assertThat(countFor(groupId)).isZero();
 	}
 
 	//What each person is told about one event, in a group of its own

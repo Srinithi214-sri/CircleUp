@@ -140,7 +140,7 @@ export default function RegisterPage() {
   return (
     <>
       <h1 className="auth__title">Start your circle.</h1>
-      <p className="auth__lede">Create your account. Then make a group or join one with an invite code.</p>
+      <p className="auth__lede">Create your account. Then make a group or open a personal invite link.</p>
 
       {formError && <p className="banner banner--error" role="alert">{formError}</p>}
 

@@ -9,10 +9,12 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
+import com.example.circleup.push.WebPushService;
 import com.example.circleup.service.NotificationService;
 
 //Notifies people when a group itself changes: who is in it, its name, its owner or admins, or that it is gone.
-//Whoever made the change is not notified. The fields come from group-service (see its GroupEventPublisher).
+//Also dispatches Web Push for incoming calls (CALL_STARTED) without saving them in the bell.
+//Whoever made the change is not notified. The fields come from group-service / call-service.
 @Component
 public class GroupChangeNotifier {
 
@@ -20,18 +22,31 @@ public class GroupChangeNotifier {
     public static final String TYPE = "GROUP";
 
     private final NotificationService notificationService;
+    private final WebPushService webPush;
 
-    public GroupChangeNotifier(NotificationService notificationService) {
+    public GroupChangeNotifier(NotificationService notificationService, WebPushService webPush) {
         this.notificationService = notificationService;
+        this.webPush = webPush;
     }
 
     public void onEvent(Map<String, String> fields) {
+        if ("CALL_STARTED".equals(fields.get("type"))) {
+            String callMembers = fields.get("members");
+            String caller = fields.get("userId");
+            if (callMembers == null || callMembers.isBlank() || caller == null || caller.isBlank()) {
+                return;
+            }
+            Set<UUID> recipients = parseIds(callMembers);
+            UUID groupId = UUID.fromString(fields.get("groupId"));
+            UUID callerId = UUID.fromString(caller);
+            webPush.sendCallStartedLater(groupId, callerId, nameOrSomeone(fields.get("name")), recipients);
+            return;
+        }
         String members = fields.get("members");
         if (members == null) {
             return; //Sent by a group-service from before it told who is in the group
         }
-        Set<UUID> recipients = Arrays.stream(members.split(",")).filter(id -> !id.isBlank())
-                .map(UUID::fromString).collect(Collectors.toCollection(HashSet::new));
+        Set<UUID> recipients = parseIds(members);
         UUID groupId = UUID.fromString(fields.get("groupId"));
         UUID actorId = UUID.fromString(fields.get("actorId"));
         String group = fields.get("groupName");
@@ -75,6 +90,11 @@ public class GroupChangeNotifier {
         String toOthers = forOthers;
         notificationService.notifyUsers(recipients, groupId, actorId, TYPE, null,
                 userId -> userId.equals(subject) ? toSubject : toOthers);
+    }
+
+    private static Set<UUID> parseIds(String csv) {
+        return Arrays.stream(csv.split(",")).filter(id -> !id.isBlank())
+                .map(UUID::fromString).collect(Collectors.toCollection(HashSet::new));
     }
 
     private static String nameOrSomeone(String name) {

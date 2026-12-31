@@ -13,6 +13,7 @@ import java.security.spec.ECParameterSpec;
 import java.security.spec.ECPrivateKeySpec;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,6 +51,9 @@ import tools.jackson.databind.json.JsonMapper;
 //Without a key pair in the settings everything here is off, and the bell works as usual.
 @Service
 public class WebPushService {
+
+    public static final String CALL_TYPE = "CALL";
+    static final long CALL_TTL_SECONDS = 45;
 
     private static final Logger log = LoggerFactory.getLogger(WebPushService.class);
 
@@ -111,6 +115,48 @@ public class WebPushService {
         }
     }
 
+    //High-urgency, short-TTL push for an incoming call. Not saved in the bell, so it skips the caller,
+    //anyone who turned CALL off, and anyone who muted the circle.
+    public void sendCallStartedLater(UUID groupId, UUID callerId, String callerName, Set<UUID> recipients) {
+        if (keys != null && !recipients.isEmpty()) {
+            Set<UUID> targets = new HashSet<>(recipients);
+            targets.remove(callerId);
+            if (targets.isEmpty()) {
+                return;
+            }
+            Thread.startVirtualThread(() -> {
+                try {
+                    sendCallStarted(groupId, callerName, targets);
+                } catch (RuntimeException e) {
+                    log.warn("Could not send call pop-ups for group {}", groupId, e);
+                }
+            });
+        }
+    }
+
+    private void sendCallStarted(UUID groupId, String callerName, Set<UUID> targets) {
+        Set<UUID> turnedOff = preferences.findUsersWithTypeDisabled(CALL_TYPE, targets);
+        Set<UUID> muted = preferences.findUsersWhoMuted(groupId, targets);
+        String name = callerName == null || callerName.isBlank() ? "Someone" : callerName;
+        String payload = jsonMapper.writeValueAsString(Map.of(
+                "id", "call-" + groupId,
+                "type", "CALL_STARTED",
+                "groupId", groupId.toString(),
+                "callerName", name,
+                "message", name + " is calling"));
+
+        for (PushSubscriptionEntity subscription : subscriptions.findByUserIdIn(targets)) {
+            UUID userId = subscription.getUserId();
+            if (!turnedOff.contains(userId) && !muted.contains(userId)) {
+                try {
+                    send(subscription, payload, CALL_TTL_SECONDS, TimeUnit.SECONDS, true);
+                } catch (RuntimeException e) {
+                    log.warn("Could not send a call pop-up to subscription {}: {}", subscription.getId(), e.toString());
+                }
+            }
+        }
+    }
+
     private void send(List<Notification> notifications) {
         Map<UUID, Notification> byRecipient = notifications.stream()
                 .collect(Collectors.toMap(Notification::getRecipientId, Function.identity()));
@@ -120,7 +166,11 @@ public class WebPushService {
         for (PushSubscriptionEntity subscription : subscriptions.findByUserIdIn(byRecipient.keySet())) {
             if (!muted.contains(subscription.getUserId())) {
                 try {
-                    send(subscription, byRecipient.get(subscription.getUserId()));
+                    //The same shape as GET /notifications returns
+                    String payload = jsonMapper.writeValueAsString(
+                            NotificationResponse.from(byRecipient.get(subscription.getUserId())));
+                    //A computer that is off gets it if it comes back within a day
+                    send(subscription, payload, 1, TimeUnit.DAYS, false);
                 } catch (RuntimeException e) {
                     //For example keys that are not real keys: the other browsers still get theirs
                     log.warn("Could not send a pop-up to subscription {}: {}", subscription.getId(), e.toString());
@@ -129,7 +179,8 @@ public class WebPushService {
         }
     }
 
-    private void send(PushSubscriptionEntity subscription, Notification notification) {
+    private void send(PushSubscriptionEntity subscription, String payload, long ttl, TimeUnit unit,
+            boolean highUrgency) {
         PushSubscription.Keys browserKeys = new PushSubscription.Keys();
         browserKeys.setP256dh(subscription.getP256dh());
         browserKeys.setAuth(subscription.getAuth());
@@ -137,15 +188,15 @@ public class WebPushService {
         target.setEndpoint(subscription.getEndpoint());
         target.setKeys(browserKeys);
 
-        HttpRequest request = StandardHttpClientRequestPreparer.getBuilder()
+        var builder = StandardHttpClientRequestPreparer.getBuilder()
                 .pushSubscription(target)
                 .vapidJWTExpiresAfter(1, TimeUnit.HOURS)
                 .vapidJWTSubject(subject)
-                //The same shape as GET /notifications returns
-                .pushMessage(jsonMapper.writeValueAsString(NotificationResponse.from(notification)))
-                //A computer that is off gets it if it comes back within a day
-                .ttl(1, TimeUnit.DAYS)
-                .urgencyNormal()
+                .pushMessage(payload)
+                .ttl(ttl, unit);
+        builder = highUrgency ? builder.urgencyHigh() : builder.urgencyNormal();
+
+        HttpRequest request = builder
                 .build(keys)
                 .toRequestBuilder()
                 .timeout(Duration.ofSeconds(10))

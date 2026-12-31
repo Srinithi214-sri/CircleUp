@@ -1,0 +1,40 @@
+$kind: http-request
+url: "{{baseUrl}}/api/expenses"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "groupId": "{{groupId}}",
+      "description": "Hotel",
+      "amount": 1000,
+      "expenseDate": "2026-01-15",
+      "paidBy": "{{ashaId}}",
+      "splitType": "EQUAL",
+      "shares": [
+        {
+          "userId": "{{ashaId}}"
+        },
+        {
+          "userId": "{{raviId}}"
+        }
+      ]
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+
+      pm.test('Each share is 500', () => {
+        const body = pm.response.json();
+        pm.expect(body.shares.map((s) => Number(s.amount))).to.eql([500, 500]);
+        pm.collectionVariables.set('expenseId', body.expenseId);
+      });
+    language: text/javascript
+order: 1000

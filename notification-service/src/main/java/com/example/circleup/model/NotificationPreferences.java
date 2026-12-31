@@ -24,7 +24,7 @@ public class NotificationPreferences {
     @Column(name = "user_id")
     private UUID userId;
 
-    //EVENT, EXPENSE, PAYMENT or CHAT: notifications of these types are not saved for this user at all.
+    //EVENT, EXPENSE, PAYMENT, CHAT, GROUP or CALL: turned-off types are skipped (and CALL stops ringing/call push).
     //The types they turned off, not the ones left on, so a type added later is on for everyone.
     @ElementCollection
     @CollectionTable(name = "disabled_notification_types", joinColumns = @JoinColumn(name = "user_id"))

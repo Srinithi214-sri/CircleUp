@@ -26,6 +26,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -95,6 +96,40 @@ class WebPushTest extends IntegrationTest {
 		webPushService.sendLater(List.of(notificationFor(ravi)));
 
 		verify(httpClient, after(1000).never()).sendAsync(any(), any());
+	}
+
+	@Test
+	void sendsHighUrgencyShortTtlPushForCalls() throws Exception {
+		pushServerAnswers(201);
+		subscribe(ravi, endpoint).andExpect(status().isNoContent());
+
+		webPushService.sendCallStartedLater(groupId, meera, "Meera", Set.of(ravi, meera));
+
+		ArgumentCaptor<HttpRequest> sent = ArgumentCaptor.forClass(HttpRequest.class);
+		verify(httpClient, timeout(5000)).sendAsync(sent.capture(), any());
+		assertThat(sent.getValue().uri().toString()).isEqualTo(endpoint);
+		assertThat(sent.getValue().headers().firstValue("Urgency")).hasValue("high");
+		assertThat(sent.getValue().headers().firstValue("TTL")).hasValue("45");
+		assertThat(sent.getValue().headers().firstValue("Content-Encoding")).hasValue("aes128gcm");
+		assertThat(sent.getValue().headers().firstValue("Authorization").orElseThrow()).startsWith("vapid t=");
+	}
+
+	@Test
+	void skipsCallPushWhenCallsAreDisabledOrGroupIsMuted() throws Exception {
+		subscribe(ravi, endpoint).andExpect(status().isNoContent());
+		mockMvc.perform(as(ravi, put("/notifications/preferences/disabled-types"))
+				.content("{\"disabledTypes\": [\"CALL\"]}")).andExpect(status().isOk());
+
+		webPushService.sendCallStartedLater(groupId, meera, "Meera", Set.of(ravi));
+		verify(httpClient, after(500).never()).sendAsync(any(), any());
+
+		mockMvc.perform(as(ravi, put("/notifications/preferences/disabled-types"))
+				.content("{\"disabledTypes\": []}")).andExpect(status().isOk());
+		mockMvc.perform(as(ravi, put("/notifications/preferences/muted-groups/" + groupId)))
+				.andExpect(status().isNoContent());
+
+		webPushService.sendCallStartedLater(groupId, meera, "Meera", Set.of(ravi));
+		verify(httpClient, after(500).never()).sendAsync(any(), any());
 	}
 
 	@Test

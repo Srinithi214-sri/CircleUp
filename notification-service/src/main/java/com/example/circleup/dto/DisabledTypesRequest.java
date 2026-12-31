@@ -7,6 +7,6 @@ import jakarta.validation.constraints.Pattern;
 
 //All the types to turn off; the ones left out are turned on
 public record DisabledTypesRequest(
-        @NotNull Set<@NotNull @Pattern(regexp = "EVENT|EXPENSE|PAYMENT|CHAT|GROUP",
-                message = "must be EVENT, EXPENSE, PAYMENT, CHAT or GROUP") String> disabledTypes) {
+        @NotNull Set<@NotNull @Pattern(regexp = "EVENT|EXPENSE|PAYMENT|CHAT|GROUP|CALL",
+                message = "must be EVENT, EXPENSE, PAYMENT, CHAT, GROUP or CALL") String> disabledTypes) {
 }

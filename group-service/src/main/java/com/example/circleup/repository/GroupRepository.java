@@ -23,14 +23,8 @@ public interface GroupRepository extends JpaRepository<Groups, UUID> {
     @EntityGraph(attributePaths = "members")
     Optional<Groups> findById(UUID groupId);
 
-    //Also locks the group's row until the transaction ends (SELECT ... FOR UPDATE), so two people
-    //joining at the same moment wait for each other and cannot both take the last free place
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<Groups> findByInviteCode(String inviteCode);
-
-    boolean existsByInviteCode(String inviteCode);
-
-    //Locks the group's row like findByInviteCode, for joining with a personal invite
+    //Locks the group's row until the transaction ends (SELECT ... FOR UPDATE), so two people
+    //joining with personal invites at the same moment cannot both take the last free place
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from Groups g where g.groupId = :groupId")
     Optional<Groups> findByIdForUpdate(@Param("groupId") UUID groupId);

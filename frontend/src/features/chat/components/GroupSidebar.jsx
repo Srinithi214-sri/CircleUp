@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import Avatar from '../../groups/components/Avatar.jsx';
-import { BellIcon, LinkIcon, LogOutIcon, PlusIcon, SearchIcon } from '../../groups/components/Icons.jsx';
+import { BellIcon, LogOutIcon, PlusIcon, SearchIcon } from '../../groups/components/Icons.jsx';
 import { lower } from '../../groups/format.js';
 import { normalizeId } from '../chatUtils.js';
 import GroupListItem from './GroupListItem.jsx';
@@ -18,7 +18,6 @@ export default function GroupSidebar({
   totalUnreadNotifications,
   onSelectGroup,
   onCreateGroup,
-  onJoinGroup,
   onOpenNotifications,
   onLogOut,
 }) {
@@ -62,9 +61,6 @@ export default function GroupSidebar({
           <button type="button" className="side__round" aria-label="Create a circle" title="Create a circle" onClick={onCreateGroup}>
             <PlusIcon />
           </button>
-          <button type="button" className="side__round" aria-label="Join with a code" title="Join with a code" onClick={onJoinGroup}>
-            <LinkIcon />
-          </button>
         </div>
       </div>
 
@@ -92,7 +88,7 @@ export default function GroupSidebar({
         ) : loading ? (
           <p className="side__note" role="status">Loading your groups…</p>
         ) : list.length === 0 ? (
-          <p className="side__note">You are not in any circles yet. Create one or join with an invite code to start chatting.</p>
+          <p className="side__note">You are not in any circles yet. Create one or open an invite link to start chatting.</p>
         ) : filtered.length === 0 ? (
           <p className="side__note" role="status">No groups match “{trimmed}”.</p>
         ) : (

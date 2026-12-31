@@ -8,6 +8,7 @@ const openTabs = () => self.clients.matchAll({ type: 'window', includeUncontroll
 
 // Where a notification takes you. Keep it the same as linkFor in src/features/notifications/NotificationsPanel.jsx.
 function linkFor({ groupId, type, referenceId }) {
+  if (type === 'CALL_STARTED') return `/groups/${groupId}/call`;
   if (type === 'EXPENSE' && referenceId) return `/groups/${groupId}/expenses/${referenceId}`;
   if (type === 'PAYMENT') return `/groups/${groupId}/expenses/payments`;
   return `/groups/${groupId}`;
@@ -15,10 +16,22 @@ function linkFor({ groupId, type, referenceId }) {
 
 self.addEventListener('push', (event) => {
   const notification = event.data.json(); // the same shape as GET /notifications returns
+  const isCall = notification.type === 'CALL_STARTED';
   event.waitUntil(
     openTabs().then((tabs) => {
-      // Looking at CircleUp right now: the bell is enough
+      // Looking at CircleUp right now: the bell (or in-tab call dialog) is enough
       if (tabs.some((tab) => tab.visibilityState === 'visible')) return undefined;
+      if (isCall) {
+        const caller = notification.callerName || 'Someone';
+        return self.registration.showNotification(`${caller} is calling`, {
+          body: 'Tap Join to enter the circle call.',
+          tag: `call-${notification.groupId}`,
+          renotify: true,
+          requireInteraction: true,
+          actions: [{ action: 'join', title: 'Join' }],
+          data: { link: linkFor(notification) },
+        });
+      }
       return self.registration.showNotification('CircleUp', {
         body: notification.message,
         tag: notification.id,

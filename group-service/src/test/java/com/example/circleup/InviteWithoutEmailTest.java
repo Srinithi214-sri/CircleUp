@@ -29,7 +29,7 @@ class InviteWithoutEmailTest extends IntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"priya@example.com\"}"))
 				.andExpect(status().isServiceUnavailable())
 				.andExpect(jsonPath("$.detail").value(
-						"Email invites aren't set up on this server. Invite by phone, or share the circle's code."));
+						"Email invites aren't set up on this server. Invite by phone instead."));
 		mockMvc.perform(post("/groups/" + groupId + "/invites").header("Authorization", "Bearer " + token(owner))
 						.contentType(MediaType.APPLICATION_JSON).content("{\"phone\":\"+919876543210\"}"))
 				.andExpect(status().isCreated());

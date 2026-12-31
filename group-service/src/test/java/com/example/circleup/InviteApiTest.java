@@ -183,7 +183,7 @@ class InviteApiTest extends IntegrationTest {
 	@Test
 	void onlyTheOwnerAndAdminsCanInviteSeeAndCancel() throws Exception {
 		String groupId = createGroup("Hikers");
-		join(member, inviteCode(groupId));
+		join(member, groupId);
 
 		invite(member, groupId, "{\"phone\":\"+919876543210\"}").andExpect(status().isForbidden());
 		invite(stranger, groupId, "{\"phone\":\"+919876543210\"}").andExpect(status().isNotFound());
@@ -247,9 +247,8 @@ class InviteApiTest extends IntegrationTest {
 	void aFullCircleCannotBeJoinedWithAnInvite() throws Exception {
 		//application-test.properties sets the limit to 4: the owner and 3 more
 		String groupId = createGroup("Hikers");
-		String code = inviteCode(groupId);
 		for (int i = 0; i < 3; i++) {
-			join(UUID.randomUUID(), code);
+			join(UUID.randomUUID(), groupId);
 		}
 		String token = tokenIn(JsonPath.read(invite(owner, groupId, "{\"phone\":\"+919876543210\"}")
 				.andReturn().getResponse().getContentAsString(), "$.link"));
@@ -316,14 +315,11 @@ class InviteApiTest extends IntegrationTest {
 				.andReturn().getResponse().getContentAsString(), "$.groupId");
 	}
 
-	private String inviteCode(String groupId) throws Exception {
-		return JsonPath.read(mockMvc.perform(as(owner, get("/groups/" + groupId + "/invite")))
-				.andReturn().getResponse().getContentAsString(), "$.inviteCode");
-	}
-
-	private void join(UUID user, String code) throws Exception {
-		mockMvc.perform(as(user, post("/groups/join")).contentType(JSON).content("{\"inviteCode\":\"" + code + "\"}"))
-				.andExpect(status().isOk());
+	private void join(UUID user, String groupId) throws Exception {
+		String link = JsonPath.read(invite(owner, groupId, "{\"phone\":\"+919876543210\"}")
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString(), "$.link");
+		accept(token(user), tokenIn(link)).andExpect(status().isOk());
 	}
 
 	private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder as(

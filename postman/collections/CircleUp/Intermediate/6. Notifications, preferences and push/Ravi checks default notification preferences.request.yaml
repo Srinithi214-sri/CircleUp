@@ -1,0 +1,18 @@
+$kind: http-request
+url: "{{baseUrl}}/notifications/preferences"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{raviToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      const body = pm.response.json();
+      pm.test('Has disabledTypes and mutedGroupIds', () => {
+        pm.expect(body.disabledTypes).to.be.an('array');
+        pm.expect(body.mutedGroupIds).to.be.an('array');
+      });
+    language: text/javascript
+order: 1000
