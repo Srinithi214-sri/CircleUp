@@ -15,7 +15,13 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
 
     List<Notification> findTop50ByRecipientIdOrderByCreatedAtDesc(UUID recipientId);
 
+    List<Notification> findTop50ByRecipientIdAndTypeNotOrderByCreatedAtDesc(UUID recipientId, String excludedType);
+
     Optional<Notification> findByIdAndRecipientId(UUID id, UUID recipientId);
+
+    @Modifying
+    @Query("update Notification n set n.read = true where n.recipientId = :recipientId and n.read = false and n.type <> :excludedType")
+    int markAllAsRead(@Param("recipientId") UUID recipientId, @Param("excludedType") String excludedType);
 
     //One DELETE statement for all of them, instead of loading each row first. Returns how many were deleted.
     @Modifying

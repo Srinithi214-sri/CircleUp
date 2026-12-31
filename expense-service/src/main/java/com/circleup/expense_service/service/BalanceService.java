@@ -2,14 +2,18 @@
 package com.circleup.expense_service.service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.DebtResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.model.Expense;
@@ -35,64 +39,81 @@ public class BalanceService {
         this.settlementRepository = settlementRepository;
     }
 
-    @Transactional(readOnly = true)
-    public List<Expense> getGroupExpenses(String groupId) {
-
-        validateGroupId(groupId);
-
-        return expenseRepository.findByGroupId(groupId);
-    }
-
+    /**
+     * Net balance per member: what they paid (expenses, plus completed payments they made) minus
+     * what they owe (their expense shares, plus completed payments they received). Positive: the
+     * member is owed money; negative: the member owes money. The balances of a group add up to 0.
+     */
     @Transactional(readOnly = true)
     public Map<String, BigDecimal> calculateBalances(String groupId) {
 
         validateGroupId(groupId);
 
-        List<Expense> expenses =
-                expenseRepository.findByGroupId(groupId);
-
         Map<String, BigDecimal> balances = new HashMap<>();
+        Totals totals = totals(groupId);
 
-        for (Expense expense : expenses) {
-
-            balances.merge(
-                    expense.getPaidBy(),
-                    expense.getAmount(),
-                    BigDecimal::add
-            );
-
-            for (ExpenseShare share : expense.getShares()) {
-
-                balances.merge(
-                        share.getUserId(),
-                        share.getAmount().negate(),
-                        BigDecimal::add
-                );
-            }
-        }
-
-        List<Settlement> settlements =
-                settlementRepository.findByGroupId(groupId);
-
-        for (Settlement settlement : settlements) {
-
-            if (settlement.getStatus() == SettlementStatus.COMPLETED) {
-
-                balances.merge(
-                        settlement.getPaidBy(),
-                        settlement.getAmount(),
-                        BigDecimal::add
-                );
-
-                balances.merge(
-                        settlement.getPaidTo(),
-                        settlement.getAmount().negate(),
-                        BigDecimal::add
-                );
-            }
-        }
+        totals.paid().forEach((userId, amount) ->
+                balances.merge(userId, amount, BigDecimal::add));
+        totals.owed().forEach((userId, amount) ->
+                balances.merge(userId, amount.negate(), BigDecimal::add));
 
         return balances;
+    }
+
+    /** The same balances as {@link #calculateBalances}, with each member's totals, ordered by user ID. */
+    @Transactional(readOnly = true)
+    public List<BalanceResponse> getMemberBalances(String groupId) {
+
+        validateGroupId(groupId);
+
+        Totals totals = totals(groupId);
+
+        Set<String> userIds = new TreeSet<>(totals.paid().keySet());
+        userIds.addAll(totals.owed().keySet());
+
+        List<BalanceResponse> result = new ArrayList<>();
+        for (String userId : userIds) {
+            BigDecimal paid = totals.paid().getOrDefault(userId, BigDecimal.ZERO);
+            BigDecimal owed = totals.owed().getOrDefault(userId, BigDecimal.ZERO);
+
+            BalanceResponse balance = new BalanceResponse();
+            balance.setUserId(userId);
+            balance.setGroupId(groupId);
+            balance.setTotalPaid(paid);
+            balance.setTotalOwed(owed);
+            balance.setNetBalance(paid.subtract(owed));
+            result.add(balance);
+        }
+        return result;
+    }
+
+    // What each member paid and owes in the group. Only COMPLETED payments count.
+    private record Totals(Map<String, BigDecimal> paid, Map<String, BigDecimal> owed) {
+    }
+
+    private Totals totals(String groupId) {
+
+        Map<String, BigDecimal> paid = new HashMap<>();
+        Map<String, BigDecimal> owed = new HashMap<>();
+
+        for (Expense expense : expenseRepository.findByGroupId(groupId)) {
+
+            paid.merge(expense.getPaidBy(), expense.getAmount(), BigDecimal::add);
+
+            for (ExpenseShare share : expense.getShares()) {
+                owed.merge(share.getUserId(), share.getAmount(), BigDecimal::add);
+            }
+        }
+
+        for (Settlement settlement : settlementRepository.findByGroupId(groupId)) {
+
+            if (settlement.getStatus() == SettlementStatus.COMPLETED) {
+                paid.merge(settlement.getPaidBy(), settlement.getAmount(), BigDecimal::add);
+                owed.merge(settlement.getPaidTo(), settlement.getAmount(), BigDecimal::add);
+            }
+        }
+
+        return new Totals(paid, owed);
     }
 
     @Transactional(readOnly = true)

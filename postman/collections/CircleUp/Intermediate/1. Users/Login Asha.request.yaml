@@ -1,0 +1,26 @@
+$kind: http-request
+url: "{{baseUrl}}/users/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{ashaEmail}}",
+      "password": "{{password}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('Saves the tokens', () => {
+        const body = pm.response.json();
+        pm.collectionVariables.set('ashaToken', body.accessToken);
+        pm.collectionVariables.set('ashaRefresh', body.refreshToken);
+      });
+    language: text/javascript
+order: 2000

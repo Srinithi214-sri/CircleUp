@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/{{groupId}}/events?page=0&size=20"
+method: GET
+queryParams:
+  page: "0"
+  size: "20"
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      pm.test('Contains the created event', () => {
+        const items = pm.response.json().data.content || pm.response.json().data.items || [];
+        pm.expect(items.map((e) => e.eventId || e.id)).to.include(pm.collectionVariables.get('eventId'));
+      });
+    language: text/javascript
+order: 7000

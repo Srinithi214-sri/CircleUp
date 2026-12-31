@@ -1,0 +1,25 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/{{groupId}}/activity"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "type": "EXPENSE_ACTIVITY",
+      "referenceId": "{{expenseId}}",
+      "content": "Asha added Hotel (1000)",
+      "metadata": {
+        "amount": 1000
+      }
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: pm.test('Status is 200 (not duplicated)', () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 2000

@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/invites/{{cancelInviteToken}}/accept"
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{raviToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 404', () => pm.response.to.have.status(404));
+      pm.test('Reason is NOT_FOUND', () => pm.expect(pm.response.json().reason).to.eql('NOT_FOUND'));
+    language: text/javascript
+order: 11000

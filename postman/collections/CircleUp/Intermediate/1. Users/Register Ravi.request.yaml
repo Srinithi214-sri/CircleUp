@@ -1,0 +1,30 @@
+$kind: http-request
+url: "{{baseUrl}}/users/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "fullName": "Ravi",
+      "email": "{{raviEmail}}",
+      "password": "{{password}}",
+      "dateOfBirth": "2000-01-01",
+      "region": "India"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: pm.collectionVariables.set('raviEmail', `ravi.${Date.now()}@example.com`);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+
+      pm.test('Saves the user id', () => {
+        pm.collectionVariables.set('raviId', pm.response.json().id);
+      });
+    language: text/javascript
+order: 3000

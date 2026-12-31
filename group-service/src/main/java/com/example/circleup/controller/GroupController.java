@@ -20,8 +20,6 @@ import com.example.circleup.dto.GroupCreateRequest;
 import com.example.circleup.dto.GroupResponse;
 import com.example.circleup.dto.GroupSummary;
 import com.example.circleup.dto.GroupUpdateRequest;
-import com.example.circleup.dto.InviteCodeResponse;
-import com.example.circleup.dto.JoinGroupRequest;
 import com.example.circleup.dto.PageResponse;
 import com.example.circleup.service.GroupService;
 
@@ -86,28 +84,6 @@ public class GroupController {
                                      @Valid @RequestBody ChangeOwnerRequest changeOwnerRequest) {
         return GroupResponse.from(
                 groupService.changeOwner(id, currentUserId(jwt), changeOwnerRequest.getNewOwnerId()));
-    }
-
-    // Joining a group with the invite code someone shared
-    @PostMapping("/groups/join")
-    public GroupResponse joinGroup(@AuthenticationPrincipal Jwt jwt,
-                                   @Valid @RequestBody JoinGroupRequest joinGroupRequest) {
-        return GroupResponse.from(
-                groupService.joinGroup(joinGroupRequest.getInviteCode(), currentUserId(jwt), currentName(jwt)));
-    }
-
-    // Seeing the invite code (owner and admins)
-    @GetMapping("/groups/{id}/invite")
-    public InviteCodeResponse getInviteCode(@PathVariable UUID id,
-                                            @AuthenticationPrincipal Jwt jwt) {
-        return new InviteCodeResponse(groupService.getInviteCode(id, currentUserId(jwt)));
-    }
-
-    // Making a new invite code; the old one stops working (owner and admins)
-    @PostMapping("/groups/{id}/invite")
-    public InviteCodeResponse renewInviteCode(@PathVariable UUID id,
-                                              @AuthenticationPrincipal Jwt jwt) {
-        return new InviteCodeResponse(groupService.renewInviteCode(id, currentUserId(jwt)));
     }
 
     // Making a member an admin or a normal member (only the owner can do this)

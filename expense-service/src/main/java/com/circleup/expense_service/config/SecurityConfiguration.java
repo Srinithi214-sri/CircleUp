@@ -24,7 +24,6 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
 import jakarta.servlet.DispatcherType;
@@ -38,9 +37,6 @@ public class SecurityConfiguration {
 
     /** Claim that authentication-service puts the user's UUID in. */
     public static final String USER_ID_CLAIM = "userId";
-
-    /** Claim that authentication-service puts the role in, e.g. "MEMBER". */
-    public static final String ROLE_CLAIM = "role";
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -86,16 +82,12 @@ public class SecurityConfiguration {
         return decoder;
     }
 
-    // "role": "MEMBER" becomes the authority ROLE_MEMBER, and the userId claim
-    // becomes the authenticated principal's name.
+    // The userId claim becomes the authenticated principal's name. The token's "role" claim is
+    // left as it is but not turned into authorities: no rule in this service depends on it
+    // (group roles come from group-service).
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
-        JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
-        authorities.setAuthoritiesClaimName(ROLE_CLAIM);
-        authorities.setAuthorityPrefix("ROLE_");
-
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(authorities);
         converter.setPrincipalClaimName(USER_ID_CLAIM);
         return converter;
     }

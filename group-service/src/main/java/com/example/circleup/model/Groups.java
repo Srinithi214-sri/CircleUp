@@ -36,15 +36,16 @@ public class Groups {
     @Column(length = 500)
     private String groupDescription;
 
-    //People need this code to join. Only the owner and admins can see it.
-    @Column(nullable = false, unique = true, length = 16)
-    private String inviteCode;
-
     //The rows in group_memberships that point at this group ("mappedBy" names GroupMember's field).
     //cascade: saving or deleting the group also saves or deletes its members.
     //orphanRemoval: a member taken out of this set is deleted from the table.
     @OneToMany(mappedBy = "group", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<GroupMember> members = new HashSet<>();
+
+    //Personal invites to this group. Only here so they are deleted with it; InviteService reads them
+    //through GroupInviteRepository, so they are never loaded with the group.
+    @OneToMany(mappedBy = "group", cascade = CascadeType.REMOVE)
+    private Set<GroupInvite> invites = new HashSet<>();
 
     @Column(nullable = false, updatable = false)
     private LocalDate createdAt;

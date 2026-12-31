@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{baseUrl}}/notifications/push/public-key"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{raviToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      pm.test('Has publicKey property', () => pm.expect(pm.response.json()).to.have.property('publicKey'));
+    language: text/javascript
+order: 7000

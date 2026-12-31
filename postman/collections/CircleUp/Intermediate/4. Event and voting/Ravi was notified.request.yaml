@@ -1,0 +1,18 @@
+$kind: http-request
+url: "{{baseUrl}}/notifications"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{raviToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('Has expense and event notifications for this circle', () => {
+        const types = pm.response.json().filter((n) => n.groupId === pm.collectionVariables.get('groupId')).map((n) => n.type);
+        pm.expect(types).to.include.members(['EXPENSE', 'EVENT']);
+      });
+    language: text/javascript
+order: 6000

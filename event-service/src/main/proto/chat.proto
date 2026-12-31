@@ -1,0 +1,54 @@
+syntax = "proto3";
+package circleup.chat;
+
+option java_package = "com.example.chat.grpc";
+option java_multiple_files = true;
+
+// Internal RPCs called by event-service to post event polls into group chats
+// and broadcast RSVP updates made outside chat.
+// Secured with x-internal-token gRPC metadata header.
+service ChatPollService {
+  rpc CreateEventPoll (CreateEventPollRequest) returns (CreateEventPollReply);
+  rpc NotifyPollUpdated (NotifyPollUpdatedRequest) returns (NotifyPollUpdatedReply);
+}
+
+message PollCounts {
+  int64 yes_count = 1;
+  int64 no_count = 2;
+  int64 maybe_count = 3;
+  int64 total_count = 4;
+}
+
+message CreateEventPollRequest {
+  string event_id = 1;
+  string group_id = 2;
+  string creator_id = 3;
+  string creator_name = 4;
+  string title = 5;
+  string description = 6;
+  string location = 7;
+  string start_date_time = 8;
+  string end_date_time = 9;
+  string event_status = 10;
+  PollCounts counts = 11;
+}
+
+message CreateEventPollReply {
+  int64 message_id = 1;
+  bool already_existed = 2;
+}
+
+message NotifyPollUpdatedRequest {
+  string event_id = 1;
+  string group_id = 2;
+  string event_status = 3;
+  PollCounts counts = 4;
+  string title = 5;
+  string location = 6;
+  string start_date_time = 7;
+  string end_date_time = 8;
+}
+
+message NotifyPollUpdatedReply {
+  bool broadcasted = 1;
+}

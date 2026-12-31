@@ -1,11 +1,12 @@
 package com.example.controller;
 
-import com.example.client.GroupAccess;
-import com.example.client.GroupNotifier;
-import com.example.config.CurrentUser;
-import com.example.dto.EventRequest;
+import com.example.dto.CreateEventRequest;
 import com.example.dto.EventResponse;
+import com.example.dto.PageResponse;
+import com.example.dto.UpdateEventRequest;
+import com.example.response.ApiResponse;
 import com.example.service.EventService;
+import com.example.service.EventTimeZoneSupport.EventOccurrence;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -18,63 +19,60 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// Only members of a group can see or change its events: every method asks group-service first (GroupAccess).
-// The checks are here, not in EventService, so no database transaction is held open while waiting for group-service.
 @RestController
-@RequestMapping("/events")
 @RequiredArgsConstructor
 public class EventController {
     private final EventService eventService;
-    private final GroupAccess groupAccess;
-    private final GroupNotifier groupNotifier;
 
-    @PostMapping
-    public ResponseEntity<EventResponse> createEvent(
-            @Valid @RequestBody EventRequest request) {
-        groupAccess.requireMember(request.getGroupId());
-        EventResponse response = eventService.createEvent(request);
-        // After the save, so nobody is told about an event that failed to save
-        groupNotifier.notifyGroup(response.getGroupId(),
-                CurrentUser.name() + " created an event: " + response.getTitle(), response.getEventId());
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+    @PostMapping("/groups/{groupId}/events")
+    public ResponseEntity<ApiResponse<EventResponse>> createEvent(
+            @PathVariable UUID groupId, @Valid @RequestBody CreateEventRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Event created successfully", eventService.createEvent(groupId, request)));
     }
 
-    // GET /events?groupId=...
-    @GetMapping
-    public ResponseEntity<List<EventResponse>> getGroupEvents(@RequestParam UUID groupId) {
-        groupAccess.requireMember(groupId);
-        return ResponseEntity.ok(eventService.getEventsForGroup(groupId));
+    @GetMapping("/groups/{groupId}/events")
+    public ResponseEntity<ApiResponse<PageResponse<EventResponse>>> getGroupEvents(
+            @PathVariable UUID groupId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(ApiResponse.success("Group events retrieved successfully",
+                eventService.getEventsByGroup(groupId, page, size)));
     }
 
-    @GetMapping("/{eventId}")
-    public ResponseEntity<EventResponse> getEventById(@PathVariable UUID eventId) {
-        EventResponse event = eventService.getEventById(eventId);
-        groupAccess.requireMember(event.getGroupId());
-        return ResponseEntity.ok(event);
+    @GetMapping("/events/my-events")
+    public ResponseEntity<ApiResponse<PageResponse<EventResponse>>> getMyEvents(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(ApiResponse.success("Your events retrieved successfully",
+                eventService.getMyEvents(page, size)));
     }
 
-    @PutMapping("/{eventId}")
-    public ResponseEntity<EventResponse> updateEvent(
+    @GetMapping({"/events/{eventId}", "/api/events/{eventId}"})
+    public ResponseEntity<ApiResponse<EventResponse>> getEvent(@PathVariable UUID eventId) {
+        return ResponseEntity.ok(ApiResponse.success("Event retrieved successfully", eventService.getEventById(eventId)));
+    }
+
+    @GetMapping("/events/{eventId}/occurrences")
+    public ResponseEntity<ApiResponse<List<EventOccurrence>>> getOccurrences(
             @PathVariable UUID eventId,
-            @Valid @RequestBody EventRequest request) {
-        UUID currentGroup = eventService.getEventById(eventId).getGroupId();
-        groupAccess.requireMember(currentGroup);
-        // Moving the event to another group: the user must be in that one too
-        if (!currentGroup.equals(request.getGroupId())) {
-            groupAccess.requireMember(request.getGroupId());
-        }
-        return ResponseEntity.ok(eventService.updateEvent(eventId, request));
+            @RequestParam(defaultValue = "5") int count) {
+        return ResponseEntity.ok(ApiResponse.success("Event occurrences retrieved successfully",
+                eventService.getOccurrences(eventId, count)));
     }
 
-    @DeleteMapping("/{eventId}")
+    @PutMapping({"/events/{eventId}", "/api/events/{eventId}"})
+    public ResponseEntity<ApiResponse<EventResponse>> updateEvent(
+            @PathVariable UUID eventId, @Valid @RequestBody UpdateEventRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Event updated successfully",
+                eventService.updateEvent(eventId, request)));
+    }
+
+    @DeleteMapping("/events/{eventId}")
     public ResponseEntity<Void> deleteEvent(@PathVariable UUID eventId) {
-        groupAccess.requireMember(eventService.getEventById(eventId).getGroupId());
         eventService.deleteEvent(eventId);
         return ResponseEntity.noContent().build();
     }

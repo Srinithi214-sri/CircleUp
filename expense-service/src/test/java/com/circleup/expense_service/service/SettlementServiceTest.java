@@ -1,6 +1,7 @@
 package com.circleup.expense_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
@@ -18,14 +19,23 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
+import com.circleup.expense_service.exception.IdempotencyKeyReusedException;
+import com.circleup.expense_service.exception.SettlementNotFoundException;
 import com.circleup.expense_service.model.Settlement;
 import com.circleup.expense_service.repository.SettlementRepository;
 
@@ -94,6 +104,68 @@ class SettlementServiceTest {
         assertThat(response.getCreatedAt()).isEqualTo(entity.getCreatedAt());
     }
 
+    // ---------- record with an Idempotency-Key ----------
+
+    @Nested
+    class RecordWithIdempotencyKey {
+
+        @Test
+        void theFirstRequestSavesThePaymentWithItsKey() {
+            when(settlementRepository.findByGroupIdAndIdempotencyKey(GROUP_ID, "key-1")).thenReturn(Optional.empty());
+
+            RecordedSettlement recorded = settlementService.recordSettlement(request("bob", "alice", "45.50"), "key-1");
+
+            ArgumentCaptor<Settlement> captor = ArgumentCaptor.forClass(Settlement.class);
+            verify(settlementRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getIdempotencyKey()).isEqualTo("key-1");
+            assertThat(recorded.replayed()).isFalse();
+            assertResponseMatches(recorded.settlement(), captor.getValue());
+        }
+
+        @Test
+        void aRetryWithTheSameKeyGetsTheEarlierPaymentAndSavesNothing() {
+            Settlement earlier = stored(SETTLEMENT_ID, "bob", "alice", "45.50",
+                    SettlementStatus.PENDING, LocalDateTime.of(2026, 12, 25, 9, 0));
+            when(settlementRepository.findByGroupIdAndIdempotencyKey(GROUP_ID, "key-1")).thenReturn(Optional.of(earlier));
+
+            // 45.5 and 45.50 are the same amount
+            RecordedSettlement recorded = settlementService.recordSettlement(request("bob", "alice", "45.5"), "key-1");
+
+            assertThat(recorded.replayed()).isTrue();
+            assertResponseMatches(recorded.settlement(), earlier);
+            verify(settlementRepository, never()).save(any());
+            verify(settlementRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void theSameKeyForADifferentPaymentIsRefused() {
+            Settlement earlier = stored(SETTLEMENT_ID, "bob", "alice", "10.00",
+                    SettlementStatus.PENDING, LocalDateTime.of(2026, 12, 25, 9, 0));
+            when(settlementRepository.findByGroupIdAndIdempotencyKey(GROUP_ID, "key-1")).thenReturn(Optional.of(earlier));
+
+            assertThatThrownBy(() -> settlementService.recordSettlement(request("bob", "alice", "20.00"), "key-1"))
+                    .isInstanceOf(IdempotencyKeyReusedException.class);
+            assertThatThrownBy(() -> settlementService.recordSettlement(request("carol", "alice", "10.00"), "key-1"))
+                    .isInstanceOf(IdempotencyKeyReusedException.class);
+            verify(settlementRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void withoutAKeyEveryRequestIsANewPayment() {
+            settlementService.recordSettlement(request("bob", "alice", "10.00"), null);
+
+            verify(settlementRepository, never()).findByGroupIdAndIdempotencyKey(any(), any());
+            assertThat(captureSaved().getIdempotencyKey()).isNull();
+        }
+
+        @Test
+        void anInvalidPaymentIsRefusedBeforeTheKeyIsLookedUp() {
+            assertThatThrownBy(() -> settlementService.recordSettlement(request("bob", "bob", "10.00"), "key-1"))
+                    .isInstanceOf(IllegalArgumentException.class);
+            verifyNoMoreInteractions(settlementRepository);
+        }
+    }
+
     // ---------- create ----------
 
     @Nested
@@ -149,6 +221,23 @@ class SettlementServiceTest {
             assertThat(captureSaved().getStatus()).isEqualTo(SettlementStatus.PENDING);
             assertThat(response.getStatus()).isEqualTo(SettlementStatus.PENDING);
         }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"10.005", "0.001", "99.999"})
+        void moreThanTwoDecimalsIsRejectedWithoutSaving(String amount) {
+            assertThatThrownBy(() -> settlementService.createSettlement(request("bob", "alice", amount)))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Settlement amount must have at most 2 decimal places");
+            verifyNoMoreInteractions(settlementRepository);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"10.5", "10.500", "0.01", "7"})
+        void upToTwoMeaningfulDecimalsIsAccepted(String amount) {
+            settlementService.createSettlement(request("bob", "alice", amount));
+
+            assertThat(captureSaved().getAmount()).isEqualByComparingTo(amount);
+        }
     }
 
     // ---------- get by id ----------
@@ -178,24 +267,27 @@ class SettlementServiceTest {
         }
     }
 
-    // ---------- get all ----------
+    // ---------- group history ----------
 
     @Nested
     class GetGroupSettlements {
 
         @Test
-        void returnsTheGroupsSettlementsMappedInRepositoryOrder() {
+        void returnsTheRequestedPageMapped() {
             LocalDateTime t1 = LocalDateTime.of(2026, 12, 1, 9, 0);
             LocalDateTime t2 = LocalDateTime.of(2026, 12, 2, 9, 0);
             LocalDateTime t3 = LocalDateTime.of(2026, 12, 3, 9, 0);
-            when(settlementRepository.findByGroupIdOrderByCreatedAtDesc(GROUP_ID)).thenReturn(List.of(
-                    stored("s-1", "bob", "alice", "10.00", SettlementStatus.PENDING, t1),
+            Pageable pageable = PageRequest.of(1, 3);
+            when(settlementRepository.findByGroupId(GROUP_ID, pageable)).thenReturn(new PageImpl<>(List.of(
+                    stored("s-3", "dave", "bob", "5.25", SettlementStatus.CANCELLED, t3),
                     stored("s-2", "carol", "alice", "20.00", SettlementStatus.COMPLETED, t2),
-                    stored("s-3", "dave", "bob", "5.25", SettlementStatus.CANCELLED, t3)));
+                    stored("s-1", "bob", "alice", "10.00", SettlementStatus.PENDING, t1)),
+                    pageable, 7));
 
-            List<SettlementResponse> responses = settlementService.getGroupSettlements(GROUP_ID);
+            Page<SettlementResponse> page = settlementService.getGroupSettlements(GROUP_ID, pageable);
 
-            assertThat(responses)
+            // existing CANCELLED records are still shown
+            assertThat(page.getContent())
                     .extracting(SettlementResponse::getSettlementId,
                             SettlementResponse::getPaidBy,
                             SettlementResponse::getPaidTo,
@@ -203,31 +295,24 @@ class SettlementServiceTest {
                             SettlementResponse::getStatus,
                             SettlementResponse::getCreatedAt)
                     .containsExactly(
-                            tuple("s-1", "bob", "alice", bd("10.00"), SettlementStatus.PENDING, t1),
+                            tuple("s-3", "dave", "bob", bd("5.25"), SettlementStatus.CANCELLED, t3),
                             tuple("s-2", "carol", "alice", bd("20.00"), SettlementStatus.COMPLETED, t2),
-                            tuple("s-3", "dave", "bob", bd("5.25"), SettlementStatus.CANCELLED, t3));
-            assertThat(responses).allMatch(r -> r.getGroupId().equals(GROUP_ID));
+                            tuple("s-1", "bob", "alice", bd("10.00"), SettlementStatus.PENDING, t1));
+            assertThat(page.getContent()).allMatch(r -> r.getGroupId().equals(GROUP_ID));
+            assertThat(page.getTotalElements()).isEqualTo(7);
+            assertThat(page.getNumber()).isEqualTo(1);
 
-            verify(settlementRepository).findByGroupIdOrderByCreatedAtDesc(GROUP_ID);
+            verify(settlementRepository).findByGroupId(GROUP_ID, pageable);
             verifyNoMoreInteractions(settlementRepository);
         }
 
         @Test
-        void returnsEmptyListWhenNoSettlements() {
-            when(settlementRepository.findByGroupIdOrderByCreatedAtDesc(GROUP_ID)).thenReturn(List.of());
+        void groupWithoutSettlementsIsAnEmptyPage() {
+            Pageable pageable = PageRequest.of(0, 10);
+            when(settlementRepository.findByGroupId(GROUP_ID, pageable)).thenReturn(Page.empty(pageable));
 
-            assertThat(settlementService.getGroupSettlements(GROUP_ID)).isEmpty();
+            assertThat(settlementService.getGroupSettlements(GROUP_ID, pageable)).isEmpty();
         }
-    }
-
-    // ---------- delete a deleted group's settlements ----------
-
-    @Test
-    void deleteForGroupDeletesTheGroupsSettlements() {
-        when(settlementRepository.deleteByGroupId(GROUP_ID)).thenReturn(2);
-
-        assertThat(settlementService.deleteForGroup(GROUP_ID)).isEqualTo(2);
-        verify(settlementRepository).deleteByGroupId(GROUP_ID);
     }
 
     // ---------- update status ----------
@@ -240,7 +325,7 @@ class SettlementServiceTest {
             LocalDateTime createdAt = LocalDateTime.of(2026, 12, 10, 8, 0);
             Settlement entity = stored(SETTLEMENT_ID, "bob", "alice", "40.00",
                     SettlementStatus.PENDING, createdAt);
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.of(entity));
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(entity));
 
             SettlementResponse response = settlementService.updateSettlementStatus(
                     SETTLEMENT_ID, SettlementStatus.COMPLETED);
@@ -261,22 +346,22 @@ class SettlementServiceTest {
         }
 
         @Test
-        void findsBeforeSaving() {
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.of(
+        void locksAndFindsBeforeSaving() {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
                     stored(SETTLEMENT_ID, "bob", "alice", "40.00",
                             SettlementStatus.PENDING, LocalDateTime.now())));
 
             settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
 
             InOrder order = inOrder(settlementRepository);
-            order.verify(settlementRepository).findById(SETTLEMENT_ID);
+            order.verify(settlementRepository).findByIdForUpdate(SETTLEMENT_ID);
             order.verify(settlementRepository).save(any(Settlement.class));
             verifyNoMoreInteractions(settlementRepository);
         }
 
         @Test
         void completedToCompletedIsAllowed() {
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.of(
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
                     stored(SETTLEMENT_ID, "bob", "alice", "40.00",
                             SettlementStatus.COMPLETED, LocalDateTime.now())));
 
@@ -286,26 +371,71 @@ class SettlementServiceTest {
             assertThat(response.getStatus()).isEqualTo(SettlementStatus.COMPLETED);
             assertThat(captureSaved().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
         }
-    }
 
-    // ---------- delete ----------
-
-    @Nested
-    class DeleteSettlement {
+        @ParameterizedTest
+        @EnumSource(value = SettlementStatus.class, names = "COMPLETED", mode = EnumSource.Mode.EXCLUDE)
+        void onlyCompletedCanBeSet(SettlementStatus newStatus) {
+            // no cancelling and no reverting: a payment can only be marked as settled
+            assertThatThrownBy(() -> settlementService.updateSettlementStatus(SETTLEMENT_ID, newStatus))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("A settlement can only be marked as COMPLETED");
+            verifyNoMoreInteractions(settlementRepository);
+        }
 
         @Test
-        void deletesTheFoundEntity() {
-            Settlement entity = stored(SETTLEMENT_ID, "bob", "alice", "40.00",
-                    SettlementStatus.PENDING, LocalDateTime.now());
-            when(settlementRepository.findById(SETTLEMENT_ID)).thenReturn(Optional.of(entity));
+        void cancelledSettlementCannotBeCompletedAndIsLeftUnchanged() {
+            Settlement cancelled = stored(SETTLEMENT_ID, "bob", "alice", "40.00",
+                    SettlementStatus.CANCELLED, LocalDateTime.now());
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(cancelled));
 
-            settlementService.deleteSettlement(SETTLEMENT_ID);
-
-            InOrder order = inOrder(settlementRepository);
-            order.verify(settlementRepository).findById(SETTLEMENT_ID);
-            order.verify(settlementRepository).delete(entity);
+            assertThatThrownBy(() ->
+                    settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("A cancelled settlement cannot be marked as COMPLETED");
+            assertThat(cancelled.getStatus()).isEqualTo(SettlementStatus.CANCELLED);
             verify(settlementRepository, never()).save(any());
+        }
+
+        @Test
+        void missingStatusIsRejected() {
+            assertThatThrownBy(() ->
+                    settlementService.updateSettlementStatus(SETTLEMENT_ID, null))
+                    .isInstanceOf(IllegalArgumentException.class);
             verifyNoMoreInteractions(settlementRepository);
+        }
+
+        @Test
+        void missingSettlementIsNotFound() {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> settlementService.updateSettlementStatus(
+                    SETTLEMENT_ID, SettlementStatus.COMPLETED))
+                    .isInstanceOf(SettlementNotFoundException.class);
+        }
+
+        // What decides whether the payer and the receiver are notified
+        @Test
+        void changeStatusSaysWhenThisCallCompletedThePayment() {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
+                    stored(SETTLEMENT_ID, "bob", "alice", "40.00",
+                            SettlementStatus.PENDING, LocalDateTime.now())));
+
+            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
+
+            assertThat(change.completedNow()).isTrue();
+            assertThat(change.settlement().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+        }
+
+        @Test
+        void changeStatusOnAnAlreadyCompletedPaymentDoesNotCountAgain() {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
+                    stored(SETTLEMENT_ID, "bob", "alice", "40.00",
+                            SettlementStatus.COMPLETED, LocalDateTime.now())));
+
+            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
+
+            assertThat(change.completedNow()).isFalse();
+            assertThat(change.settlement().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
         }
     }
 }

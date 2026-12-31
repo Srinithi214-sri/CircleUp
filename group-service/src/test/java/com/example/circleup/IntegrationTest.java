@@ -75,9 +75,18 @@ abstract class IntegrationTest {
 	}
 
 	static String token(Object userId, Instant expiresAt, PrivateKey key) {
+		return token(userId, "member@example.com", expiresAt, key);
+	}
+
+	//A token whose subject (the account's email, as authentication-service makes it) is the given address
+	static String tokenWithEmail(Object userId, String email) {
+		return token(userId, email, Instant.now().plusSeconds(60), KEYS.getPrivate());
+	}
+
+	private static String token(Object userId, String email, Instant expiresAt, PrivateKey key) {
 		try {
 			JWTClaimsSet claims = new JWTClaimsSet.Builder()
-					.subject("member@example.com")
+					.subject(email)
 					.claim("role", "MEMBER")
 					.claim("userId", userId == null ? null : userId.toString())
 					.claim("name", nameOf(userId))

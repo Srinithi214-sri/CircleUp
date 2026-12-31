@@ -1,0 +1,31 @@
+$kind: http-request
+url: "{{baseUrl}}/api/expenses"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "groupId": "{{groupId}}",
+      "description": "Dinner",
+      "amount": 500,
+      "expenseDate": "2026-01-15",
+      "paidBy": "{{userId}}",
+      "splitType": "EQUAL",
+      "shares": [
+        {
+          "userId": "{{userId}}"
+        }
+      ]
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+
+      pm.test('Saves the amount', () => {
+        pm.expect(Number(pm.response.json().amount)).to.eql(500);
+      });
+    language: text/javascript
+order: 7000

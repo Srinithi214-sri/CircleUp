@@ -1,0 +1,27 @@
+$kind: http-request
+url: "{{baseUrl}}/notifications/preferences/disabled-types"
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "disabledTypes": [
+        "CALL",
+        "EVENT"
+      ]
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{raviToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      pm.test('CALL and EVENT are disabled', () => {
+        pm.expect(pm.response.json().disabledTypes).to.have.members(['CALL', 'EVENT']);
+      });
+    language: text/javascript
+order: 2000

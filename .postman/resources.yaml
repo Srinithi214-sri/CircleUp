@@ -1,0 +1,27 @@
+# Use this workspace to collaborate
+workspace:
+  id: 04d9cebd-811d-4590-88c2-afb7409ee3f5
+
+localResources:
+  specs:
+    - ../call-service/src/main/proto/group.proto
+    - ../chat_service/src/main/proto/chat.proto
+    - ../chat_service/src/main/proto/event.proto
+    - ../chat_service/src/main/proto/group.proto
+    - ../chat_service/src/main/proto/notification.proto
+    - ../event-service/src/main/proto/chat.proto
+    - ../event-service/src/main/proto/event.proto
+    - ../event-service/src/main/proto/group.proto
+    - ../event-service/src/main/proto/notification.proto
+    - ../expense-service/src/main/proto/notification.proto
+    - ../group-service/src/main/proto/group.proto
+    - ../location-service/src/main/proto/group.proto
+    - ../media-service/src/main/proto/group.proto
+    - ../notification-service/src/main/proto/group.proto
+    - ../notification-service/src/main/proto/notification.proto
+
+# Each entry here maps a local resource to one or more corresponding objects in Postman Cloud
+
+cloudResources:
+  collections:
+    ../postman/collections/CircleUp: 4474434f-640c-42cd-8179-3b9f20e0415a

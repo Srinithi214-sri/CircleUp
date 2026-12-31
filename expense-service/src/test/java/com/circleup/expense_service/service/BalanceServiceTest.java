@@ -2,6 +2,7 @@ package com.circleup.expense_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -24,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.DebtResponse;
 import com.circleup.expense_service.dto.ExpenseShareRequest;
 import com.circleup.expense_service.enums.SettlementStatus;
@@ -313,6 +315,95 @@ class BalanceServiceTest {
         }
     }
 
+    // ---------- getMemberBalances ----------
+
+    @Nested
+    class GetMemberBalances {
+
+        @Test
+        void eachMembersTotalsAndNetBalanceOrderedByUserId() {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of());
+
+            List<BalanceResponse> balances = balanceService.getMemberBalances(GROUP_A);
+
+            // paid / owed / net, see the group A fixture
+            assertThat(balances)
+                    .extracting(BalanceResponse::getUserId, BalanceResponse::getGroupId)
+                    .containsExactly(tuple("alice", GROUP_A), tuple("bob", GROUP_A), tuple("carol", GROUP_A));
+            assertBalance(balances.get(0), "90.00", "140.00", "-50.00");
+            assertBalance(balances.get(1), "50.00", "105.00", "-55.00");
+            assertBalance(balances.get(2), "200.00", "95.00", "105.00");
+            assertThat(netTotal(balances)).isEqualByComparingTo(BigDecimal.ZERO);
+        }
+
+        @Test
+        void onlyCompletedPaymentsCount() {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of(
+                    settlement(GROUP_A, "alice", "carol", "50.00", SettlementStatus.COMPLETED),
+                    settlement(GROUP_A, "bob", "carol", "55.00", SettlementStatus.PENDING),
+                    settlement(GROUP_A, "bob", "carol", "55.00", SettlementStatus.CANCELLED)));
+
+            List<BalanceResponse> balances = balanceService.getMemberBalances(GROUP_A);
+
+            // alice's payment counts as paid by alice and as received (owed) by carol
+            assertBalance(balances.get(0), "140.00", "140.00", "0.00");
+            assertBalance(balances.get(1), "50.00", "105.00", "-55.00");
+            assertBalance(balances.get(2), "200.00", "145.00", "55.00");
+            assertThat(netTotal(balances)).isEqualByComparingTo(BigDecimal.ZERO);
+        }
+
+        @Test
+        void netBalancesAreTheSameAsTheOnesUsedForDebts() {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(groupAExpenses());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of(
+                    settlement(GROUP_A, "bob", "carol", "20.00", SettlementStatus.COMPLETED)));
+
+            List<BalanceResponse> balances = balanceService.getMemberBalances(GROUP_A);
+            Map<String, BigDecimal> net = balanceService.calculateBalances(GROUP_A);
+
+            assertThat(balances).hasSize(net.size());
+            assertThat(balances).allSatisfy(balance ->
+                    assertThat(balance.getNetBalance()).isEqualByComparingTo(net.get(balance.getUserId())));
+        }
+
+        @Test
+        void unevenEqualSplitBalancesToTheCent() {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(List.of(
+                    expense(GROUP_A, "alice", "100.00", SplitType.EQUAL, List.of(
+                            share("alice", null, null),
+                            share("bob", null, null),
+                            share("carol", null, null)))));
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of());
+
+            List<BalanceResponse> balances = balanceService.getMemberBalances(GROUP_A);
+
+            assertBalance(balances.get(0), "100.00", "33.33", "66.67");
+            assertBalance(balances.get(1), "0", "33.33", "-33.33");
+            assertBalance(balances.get(2), "0", "33.34", "-33.34");
+            assertThat(netTotal(balances)).isEqualByComparingTo(BigDecimal.ZERO);
+        }
+
+        @Test
+        void groupWithNoExpensesOrSettlementsHasNoBalances() {
+            when(expenseRepository.findByGroupId(GROUP_A)).thenReturn(List.of());
+            when(settlementRepository.findByGroupId(GROUP_A)).thenReturn(List.of());
+
+            assertThat(balanceService.getMemberBalances(GROUP_A)).isEmpty();
+        }
+
+        private static void assertBalance(BalanceResponse balance, String paid, String owed, String net) {
+            assertThat(balance.getTotalPaid()).isEqualByComparingTo(paid);
+            assertThat(balance.getTotalOwed()).isEqualByComparingTo(owed);
+            assertThat(balance.getNetBalance()).isEqualByComparingTo(net);
+        }
+
+        private static BigDecimal netTotal(List<BalanceResponse> balances) {
+            return balances.stream().map(BalanceResponse::getNetBalance).reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+    }
+
     // ---------- validation ----------
 
     @Nested
@@ -344,8 +435,8 @@ class BalanceServiceTest {
         @ParameterizedTest
         @NullAndEmptySource
         @ValueSource(strings = {"   "})
-        void getGroupExpensesRejectsInvalidGroupId(String groupId) {
-            assertThatThrownBy(() -> balanceService.getGroupExpenses(groupId))
+        void getMemberBalancesRejectsInvalidGroupId(String groupId) {
+            assertThatThrownBy(() -> balanceService.getMemberBalances(groupId))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessage("Group ID is required");
 

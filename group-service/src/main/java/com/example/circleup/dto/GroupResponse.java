@@ -11,7 +11,7 @@ import com.example.circleup.model.GroupRole;
 import com.example.circleup.model.Groups;
 
 //What the API sends back for one group. The controller never returns the Groups entity itself,
-//so a column added to the table (like inviteCode) only appears in the API once it is added here too.
+//so only fields listed here appear in the API response.
 public record GroupResponse(
         UUID groupId,
         String groupName,

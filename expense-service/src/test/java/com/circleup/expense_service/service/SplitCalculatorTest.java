@@ -101,21 +101,24 @@ class SplitCalculatorTest {
         }
 
         @Test
-        void roundingUpGivesSmallerRemainderToLastParticipant() {
-            // 200.00 / 3 = 66.666... -> 66.67 (HALF_UP), 66.67, last gets 200.00 - 133.34 = 66.66
+        void leftoverCentsGoToTheLastParticipantsOneEach() {
+            // 200.00 / 3 = 66.666... -> 66.66 each, 2 cents left over -> one each to the last two
+            // (previously 66.67, 66.67, 66.66: rounding up first can overshoot the total, see
+            // tinyTotalAmongManyNeverGivesANegativeShare)
             List<ExpenseShare> shares = splitCalculator.calculateSplit(
                     bd("200.00"), SplitType.EQUAL,
                     List.of(participant("alice"), participant("bob"), participant("carol")));
 
             assertThat(shares)
                     .extracting(ExpenseShare::getAmount)
-                    .containsExactly(bd("66.67"), bd("66.67"), bd("66.66"));
+                    .containsExactly(bd("66.66"), bd("66.67"), bd("66.67"));
             assertThat(sum(shares)).isEqualByComparingTo("200.00");
         }
 
         @Test
-        void remainderLargerThanOneCentGoesToLastParticipant() {
-            // 20.00 / 6 = 3.333... -> five shares of 3.33, last gets 20.00 - 16.65 = 3.35
+        void remainderLargerThanOneCentIsSpreadOneCentEach() {
+            // 20.00 / 6 = 3.333... -> 3.33 each, 2 cents left over -> 3.34 for the last two
+            // (previously the last participant alone got 3.35)
             List<ExpenseShareRequest> requests = new ArrayList<>();
             for (int i = 1; i <= 6; i++) {
                 requests.add(participant("user-" + i));
@@ -125,11 +128,72 @@ class SplitCalculatorTest {
                     splitCalculator.calculateSplit(bd("20.00"), SplitType.EQUAL, requests);
 
             assertThat(shares).hasSize(6);
-            assertThat(shares.subList(0, 5))
+            assertThat(shares)
                     .extracting(ExpenseShare::getAmount)
-                    .containsOnly(bd("3.33"));
-            assertThat(shares.get(5).getAmount()).isEqualTo(bd("3.35"));
+                    .containsExactly(bd("3.33"), bd("3.33"), bd("3.33"), bd("3.33"), bd("3.34"), bd("3.34"));
             assertThat(sum(shares)).isEqualByComparingTo("20.00");
+        }
+
+        @Test
+        void tinyTotalAmongManyNeverGivesANegativeShare() {
+            // 0.05 among 10: previously nine shares of 0.01 and a last share of -0.04
+            List<ExpenseShareRequest> requests = new ArrayList<>();
+            for (int i = 1; i <= 10; i++) {
+                requests.add(participant("user-" + i));
+            }
+
+            List<ExpenseShare> shares =
+                    splitCalculator.calculateSplit(bd("0.05"), SplitType.EQUAL, requests);
+
+            assertThat(shares)
+                    .extracting(ExpenseShare::getAmount)
+                    .containsExactly(bd("0.00"), bd("0.00"), bd("0.00"), bd("0.00"), bd("0.00"),
+                            bd("0.01"), bd("0.01"), bd("0.01"), bd("0.01"), bd("0.01"));
+            assertThat(sum(shares)).isEqualByComparingTo("0.05");
+        }
+
+        @Test
+        void oneCentAmongThree() {
+            List<ExpenseShare> shares = splitCalculator.calculateSplit(
+                    bd("0.01"), SplitType.EQUAL,
+                    List.of(participant("alice"), participant("bob"), participant("carol")));
+
+            assertThat(shares)
+                    .extracting(ExpenseShare::getAmount)
+                    .containsExactly(bd("0.00"), bd("0.00"), bd("0.01"));
+        }
+
+        @Test
+        void totalWithTrailingZerosSplitsLikeTheSameValue() {
+            List<ExpenseShare> shares = splitCalculator.calculateSplit(
+                    bd("10.000"), SplitType.EQUAL,
+                    List.of(participant("alice"), participant("bob"), participant("carol")));
+
+            assertThat(shares)
+                    .extracting(ExpenseShare::getAmount)
+                    .containsExactly(bd("3.33"), bd("3.33"), bd("3.34"));
+        }
+
+        @Test
+        void everyTotalAndGroupSizeBalancesToTheCentWithoutNegativeShares() {
+            // 0.01 to 3.00 in steps of a cent, 1 to 25 participants
+            for (int totalCents = 1; totalCents <= 300; totalCents++) {
+                BigDecimal total = BigDecimal.valueOf(totalCents, 2);
+                for (int size = 1; size <= 25; size++) {
+                    List<ExpenseShareRequest> requests = new ArrayList<>();
+                    for (int i = 0; i < size; i++) {
+                        requests.add(participant("user-" + i));
+                    }
+
+                    List<ExpenseShare> shares = splitCalculator.calculateSplit(total, SplitType.EQUAL, requests);
+
+                    assertThat(sum(shares)).as("%s among %d", total, size).isEqualByComparingTo(total);
+                    BigDecimal min = shares.stream().map(ExpenseShare::getAmount).min(BigDecimal::compareTo).get();
+                    BigDecimal max = shares.stream().map(ExpenseShare::getAmount).max(BigDecimal::compareTo).get();
+                    assertThat(min.signum()).as("%s among %d", total, size).isNotNegative();
+                    assertThat(max.subtract(min)).as("%s among %d", total, size).isLessThanOrEqualTo(bd("0.01"));
+                }
+            }
         }
 
         @Test
@@ -239,6 +303,48 @@ class SplitCalculatorTest {
                             tuple("bob", bd("33.33"), bd("33.33")),
                             tuple("carol", bd("33.33"), bd("33.34")));
             assertThat(sum(shares)).isEqualByComparingTo("99.99");
+        }
+    }
+
+    @Nested
+    class PercentageSplitBoundaries {
+
+        @Test
+        void tinyTotalAtTenPercentEachNeverGivesANegativeShare() {
+            List<ExpenseShareRequest> requests = new ArrayList<>();
+            for (int i = 1; i <= 10; i++) {
+                requests.add(percent("user-" + i, "10"));
+            }
+
+            List<ExpenseShare> shares = splitCalculator.calculateSplit(bd("0.05"), SplitType.PERCENTAGE, requests);
+
+            assertThat(shares).allSatisfy(share -> assertThat(share.getAmount().signum()).isNotNegative());
+            assertThat(shares).allSatisfy(share -> assertThat(share.getAmount()).isLessThanOrEqualTo(bd("0.01")));
+            assertThat(sum(shares)).isEqualByComparingTo("0.05");
+        }
+
+        @Test
+        void leftoverCentGoesToTheShareThatLostMostInRounding() {
+            // 1.00 at 33.33 / 33.34 / 33.33: exact 0.3333, 0.3334, 0.3333 -> 0.33 each, the
+            // one cent left goes to the 33.34% share
+            List<ExpenseShare> shares = splitCalculator.calculateSplit(
+                    bd("1.00"), SplitType.PERCENTAGE,
+                    List.of(percent("alice", "33.33"), percent("bob", "33.34"), percent("carol", "33.33")));
+
+            assertThat(shares)
+                    .extracting(ExpenseShare::getAmount)
+                    .containsExactly(bd("0.33"), bd("0.34"), bd("0.33"));
+        }
+
+        @Test
+        void zeroPercentShareGetsNothing() {
+            List<ExpenseShare> shares = splitCalculator.calculateSplit(
+                    bd("0.03"), SplitType.PERCENTAGE,
+                    List.of(percent("alice", "50"), percent("bob", "50"), percent("carol", "0")));
+
+            assertThat(shares.get(2).getAmount()).isEqualByComparingTo("0.00");
+            assertThat(sum(shares)).isEqualByComparingTo("0.03");
+            assertThat(shares).allSatisfy(share -> assertThat(share.getAmount().signum()).isNotNegative());
         }
     }
 

@@ -1,0 +1,27 @@
+$kind: http-request
+url: "{{baseUrl}}/users/refresh"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "refreshToken": "{{raviRefresh}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('Gives a different refresh token', () => {
+        const body = pm.response.json();
+        pm.collectionVariables.set('oldRefresh', pm.collectionVariables.get('raviRefresh'));
+        pm.expect(body.refreshToken).to.not.eql(pm.collectionVariables.get('raviRefresh'));
+        pm.collectionVariables.set('raviToken', body.accessToken);
+        pm.collectionVariables.set('raviRefresh', body.refreshToken);
+      });
+    language: text/javascript
+order: 1000
