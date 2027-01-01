@@ -15,6 +15,7 @@ import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.exception.IdempotencyKeyReusedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
+import com.circleup.expense_service.exception.SettlementStateConflictException;
 import com.circleup.expense_service.model.Settlement;
 import com.circleup.expense_service.repository.SettlementRepository;
 import com.circleup.expense_service.util.Money;
@@ -91,6 +92,11 @@ public class SettlementService {
                     if (!isSamePayment(earlier, request)) {
                         throw new IdempotencyKeyReusedException();
                     }
+                    // A cancelled attempt is never handed back as if it were a new one
+                    if (earlier.getStatus() == SettlementStatus.CANCELLED) {
+                        throw new SettlementStateConflictException(
+                                "This payment attempt was cancelled. Start a new attempt with a new Idempotency-Key.");
+                    }
                     return new RecordedSettlement(convertToResponse(earlier), true);
                 });
     }
@@ -142,49 +148,75 @@ public class SettlementService {
     }
 
     /**
-     * Marks a recorded payment as settled. COMPLETED is the only status that can be set; setting
-     * it again changes nothing. Existing CANCELLED rows (if any) are still read, but are never
-     * completed, and this service never sets CANCELLED.
+     * Moves a payment to {@code target}: PENDING -> CLAIMED, CLAIMED -> SETTLED or CLAIMED -> CANCELLED.
+     * Who may ask is checked by SettlementAccessService before this is called.
+     *
+     * <p>The row is locked while it is checked and changed, so when two requests arrive together
+     * only one of them makes the change. Asking for the status it already has changes nothing and
+     * answers {@code changed=false} (an earlier COMPLETED payment counts as SETTLED), so a retried
+     * request succeeds without anything being announced twice. Every other move, such as settling
+     * a payment nobody marked as paid or reopening a cancelled one, is refused.
+     *
+     * @throws IllegalArgumentException          target is not CLAIMED, SETTLED or CANCELLED
+     * @throws SettlementNotFoundException       no such settlement
+     * @throws SettlementStateConflictException the payment's status does not allow this move
      */
     @Transactional
-    public SettlementResponse updateSettlementStatus(
-            String settlementId,
-            SettlementStatus status) {
-        return changeStatus(settlementId, status).settlement();
-    }
+    public StatusChange changeStatus(String settlementId, SettlementStatus target) {
 
-    /**
-     * {@link #updateSettlementStatus}, and whether this call is the one that completed the payment.
-     * The row is locked while it is checked and changed, so when two requests arrive together,
-     * only one of them sees PENDING.
-     */
-    @Transactional
-    public StatusChange changeStatus(String settlementId, SettlementStatus status) {
-
-        if (status == null) {
-            throw new IllegalArgumentException("Settlement status is required");
-        }
-
-        if (status != SettlementStatus.COMPLETED) {
-            throw new IllegalArgumentException(
-                    "A settlement can only be marked as COMPLETED");
-        }
+        SettlementStatus required = requiredStatusFor(target);
 
         Settlement settlement = settlementRepository.findByIdForUpdate(settlementId)
                 .orElseThrow(() ->
                         new SettlementNotFoundException("Settlement not found"));
 
-        // PENDING -> COMPLETED, or COMPLETED again (no change). A cancelled payment stays cancelled.
-        if (settlement.getStatus() == SettlementStatus.CANCELLED) {
-            throw new IllegalArgumentException(
-                    "A cancelled settlement cannot be marked as COMPLETED");
+        SettlementStatus current = settlement.getStatus();
+        if (current == target || (target == SettlementStatus.SETTLED && current.isSettled())) {
+            return new StatusChange(convertToResponse(settlement), false);
+        }
+        if (current != required) {
+            throw new SettlementStateConflictException(
+                    "This payment " + describe(current) + ", so it can't be " + describeAction(target) + ".");
         }
 
-        boolean completedNow = settlement.getStatus() == SettlementStatus.PENDING;
-        settlement.setStatus(status);
+        settlement.setStatus(target);
         settlementRepository.save(settlement);
 
-        return new StatusChange(convertToResponse(settlement), completedNow);
+        return new StatusChange(convertToResponse(settlement), true);
+    }
+
+    /**
+     * The status a payment must have to move to {@code target}.
+     *
+     * @throws IllegalArgumentException for any target other than CLAIMED, SETTLED or CANCELLED
+     */
+    public static SettlementStatus requiredStatusFor(SettlementStatus target) {
+        if (target == null) {
+            throw new IllegalArgumentException("Settlement status is required");
+        }
+        return switch (target) {
+            case CLAIMED -> SettlementStatus.PENDING;
+            case SETTLED, CANCELLED -> SettlementStatus.CLAIMED;
+            default -> throw new IllegalArgumentException(
+                    "A settlement can only be marked as CLAIMED, SETTLED or CANCELLED");
+        };
+    }
+
+    private static String describe(SettlementStatus status) {
+        return switch (status) {
+            case PENDING -> "hasn't been marked as paid yet";
+            case CLAIMED -> "is waiting for the receiver to confirm it";
+            case SETTLED, COMPLETED -> "is already settled";
+            case CANCELLED -> "was cancelled";
+        };
+    }
+
+    private static String describeAction(SettlementStatus target) {
+        return switch (target) {
+            case CLAIMED -> "marked as paid";
+            case SETTLED -> "confirmed as received";
+            default -> "cancelled";
+        };
     }
 
     private SettlementResponse convertToResponse(Settlement settlement) {

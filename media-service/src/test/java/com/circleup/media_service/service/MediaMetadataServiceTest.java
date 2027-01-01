@@ -18,6 +18,7 @@ import com.circleup.media_service.dto.MediaResponse;
 import com.circleup.media_service.exception.NotGroupMemberException;
 import com.circleup.media_service.exception.OperationNotPermittedException;
 import com.circleup.media_service.model.Media;
+import com.circleup.media_service.repository.MediaFavoriteRepository;
 import com.circleup.media_service.repository.MediaRepository;
 
 import software.amazon.awssdk.services.s3.S3Client;
@@ -26,6 +27,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 class MediaMetadataServiceTest {
     @Mock private S3Client s3Client;
     @Mock private MediaRepository mediaRepository;
+    @Mock private MediaFavoriteRepository favoriteRepository;
     @Mock private GroupMembershipClient groupMembershipClient;
     @Mock private AlbumService albumService;
     @Mock private ThumbnailService thumbnailService;
@@ -35,7 +37,7 @@ class MediaMetadataServiceTest {
     @BeforeEach
     void setUp() {
         mediaService = new MediaService(
-                s3Client, mediaRepository, groupMembershipClient, albumService, thumbnailService, "circleup-images");
+                s3Client, mediaRepository, favoriteRepository, groupMembershipClient, albumService, thumbnailService, "circleup-images");
     }
 
     @Test

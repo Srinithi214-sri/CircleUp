@@ -47,7 +47,9 @@ import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.exception.GroupNotAccessibleException;
 import com.circleup.expense_service.exception.GroupServiceUnavailableException;
 import com.circleup.expense_service.exception.IdempotencyKeyReusedException;
+import com.circleup.expense_service.exception.OperationNotPermittedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
+import com.circleup.expense_service.exception.SettlementStateConflictException;
 import com.circleup.expense_service.security.AuthenticatedRequests;
 import com.circleup.expense_service.security.Caller;
 import com.circleup.expense_service.security.TestJwt;
@@ -240,23 +242,101 @@ class SettlementControllerTest {
 
     // ---------- PATCH /api/settlements/{id}/status ----------
 
+    // Older clients send COMPLETED; the controller passes it on and the access service treats it as SETTLED
     @Test
     void updateSettlementStatusToCompletedReturns200() throws Exception {
         when(settlementAccessService.updateSettlementStatus(eq(SETTLEMENT_ID), eq(SettlementStatus.COMPLETED), any(Caller.class)))
                 .thenReturn(response(SETTLEMENT_ID, BOB, ALICE, "40.00",
-                        SettlementStatus.COMPLETED, CREATED_AT));
+                        SettlementStatus.SETTLED, CREATED_AT));
 
         mockMvc.perform(patch(BASE_URL + "/{id}/status", SETTLEMENT_ID)
                         .param("status", "COMPLETED"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.settlementId").value(SETTLEMENT_ID))
-                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.status").value("SETTLED"))
                 .andExpect(jsonPath("$.amount").value(40.00))
                 .andExpect(jsonPath("$.createdAt").value("2026-12-05T14:20:30"));
 
         verify(settlementAccessService).updateSettlementStatus(
                 eq(SETTLEMENT_ID), eq(SettlementStatus.COMPLETED), any(Caller.class));
         verifyNoMoreInteractions(settlementAccessService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CLAIMED", "SETTLED", "CANCELLED"})
+    void updateSettlementStatusPassesTheNewStatusesOn(String status) throws Exception {
+        SettlementStatus target = SettlementStatus.valueOf(status);
+        when(settlementAccessService.updateSettlementStatus(eq(SETTLEMENT_ID), eq(target), any(Caller.class)))
+                .thenReturn(response(SETTLEMENT_ID, BOB, ALICE, "40.00", target, CREATED_AT));
+
+        mockMvc.perform(patch(BASE_URL + "/{id}/status", SETTLEMENT_ID).param("status", status))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(status));
+
+        verify(settlementAccessService).updateSettlementStatus(eq(SETTLEMENT_ID), eq(target), any(Caller.class));
+        verifyNoMoreInteractions(settlementAccessService);
+    }
+
+    // ---------- POST /api/settlements/{id}/claim, /confirm and /cancel ----------
+
+    @Test
+    void claimReturns200WithTheClaimedPayment() throws Exception {
+        when(settlementAccessService.claimPayment(eq(SETTLEMENT_ID), any(Caller.class)))
+                .thenReturn(response(SETTLEMENT_ID, BOB, ALICE, "40.00", SettlementStatus.CLAIMED, CREATED_AT));
+
+        mockMvc.perform(post(BASE_URL + "/{id}/claim", SETTLEMENT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settlementId").value(SETTLEMENT_ID))
+                .andExpect(jsonPath("$.status").value("CLAIMED"));
+
+        verify(settlementAccessService).claimPayment(eq(SETTLEMENT_ID), any(Caller.class));
+        verifyNoMoreInteractions(settlementAccessService);
+    }
+
+    @Test
+    void confirmReturns200WithTheSettledPayment() throws Exception {
+        when(settlementAccessService.confirmPayment(eq(SETTLEMENT_ID), any(Caller.class)))
+                .thenReturn(response(SETTLEMENT_ID, BOB, ALICE, "40.00", SettlementStatus.SETTLED, CREATED_AT));
+
+        mockMvc.perform(post(BASE_URL + "/{id}/confirm", SETTLEMENT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SETTLED"));
+
+        verify(settlementAccessService).confirmPayment(eq(SETTLEMENT_ID), any(Caller.class));
+        verifyNoMoreInteractions(settlementAccessService);
+    }
+
+    @Test
+    void cancelReturns200WithTheCancelledPayment() throws Exception {
+        when(settlementAccessService.cancelPayment(eq(SETTLEMENT_ID), any(Caller.class)))
+                .thenReturn(response(SETTLEMENT_ID, BOB, ALICE, "40.00", SettlementStatus.CANCELLED, CREATED_AT));
+
+        mockMvc.perform(post(BASE_URL + "/{id}/cancel", SETTLEMENT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        verify(settlementAccessService).cancelPayment(eq(SETTLEMENT_ID), any(Caller.class));
+        verifyNoMoreInteractions(settlementAccessService);
+    }
+
+    @Test
+    void lifecycleChangesAreMadeAsTheCaller() throws Exception {
+        String token = TestJwt.validToken();
+
+        for (String action : List.of("claim", "confirm", "cancel")) {
+            mockMvc.perform(post(BASE_URL + "/{id}/" + action, SETTLEMENT_ID)
+                            .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(token)))
+                    .andExpect(status().isOk());
+        }
+
+        ArgumentCaptor<Caller> callers = ArgumentCaptor.forClass(Caller.class);
+        verify(settlementAccessService).claimPayment(eq(SETTLEMENT_ID), callers.capture());
+        verify(settlementAccessService).confirmPayment(eq(SETTLEMENT_ID), callers.capture());
+        verify(settlementAccessService).cancelPayment(eq(SETTLEMENT_ID), callers.capture());
+        assertThat(callers.getAllValues()).hasSize(3).allSatisfy(caller -> {
+            assertThat(caller.userId()).isEqualTo(TestJwt.USER_ID);
+            assertThat(caller.token()).isEqualTo(token);
+        });
     }
 
     // ---------- DELETE /api/settlements/{id} ----------
@@ -495,24 +575,68 @@ class SettlementControllerTest {
         }
 
         @Test
-        void completingACancelledSettlementIs400() throws Exception {
+        void completingACancelledSettlementIs409() throws Exception {
             when(settlementAccessService.updateSettlementStatus(
                     eq(SETTLEMENT_ID), eq(SettlementStatus.COMPLETED), any(Caller.class)))
-                    .thenThrow(new IllegalArgumentException("A cancelled settlement cannot be marked as COMPLETED"));
+                    .thenThrow(new SettlementStateConflictException(
+                            "This payment was cancelled, so it can't be confirmed as received."));
 
             mockMvc.perform(patch(BASE_URL + "/{id}/status", SETTLEMENT_ID).param("status", "COMPLETED"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message").value("A cancelled settlement cannot be marked as COMPLETED"));
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value(
+                            "This payment was cancelled, so it can't be confirmed as received."));
         }
 
         @Test
-        void anyStatusOtherThanCompletedIs400() throws Exception {
-            when(settlementAccessService.updateSettlementStatus(eq(SETTLEMENT_ID), eq(SettlementStatus.CANCELLED), any(Caller.class)))
-                    .thenThrow(new IllegalArgumentException("A settlement can only be marked as COMPLETED"));
+        void confirmingAPaymentThatIsNotClaimedIs409() throws Exception {
+            when(settlementAccessService.confirmPayment(eq(SETTLEMENT_ID), any(Caller.class)))
+                    .thenThrow(new SettlementStateConflictException(
+                            "This payment hasn't been marked as paid yet, so it can't be confirmed as received."));
 
-            mockMvc.perform(patch(BASE_URL + "/{id}/status", SETTLEMENT_ID).param("status", "CANCELLED"))
+            mockMvc.perform(post(BASE_URL + "/{id}/confirm", SETTLEMENT_ID))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value(
+                            "This payment hasn't been marked as paid yet, so it can't be confirmed as received."));
+        }
+
+        @Test
+        void claimingByTheReceiverIs403() throws Exception {
+            when(settlementAccessService.claimPayment(eq(SETTLEMENT_ID), any(Caller.class)))
+                    .thenThrow(new OperationNotPermittedException("Only the payer can mark this payment as paid"));
+
+            mockMvc.perform(post(BASE_URL + "/{id}/claim", SETTLEMENT_ID))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("Only the payer can mark this payment as paid"));
+        }
+
+        @Test
+        void cancellingByThePayerIs403() throws Exception {
+            when(settlementAccessService.cancelPayment(eq(SETTLEMENT_ID), any(Caller.class)))
+                    .thenThrow(new OperationNotPermittedException("Only the receiver can cancel this payment"));
+
+            mockMvc.perform(post(BASE_URL + "/{id}/cancel", SETTLEMENT_ID))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("Only the receiver can cancel this payment"));
+        }
+
+        @Test
+        void missingSettlementOnConfirmIs404() throws Exception {
+            when(settlementAccessService.confirmPayment(eq(SETTLEMENT_ID), any(Caller.class)))
+                    .thenThrow(new SettlementNotFoundException("Settlement not found"));
+
+            mockMvc.perform(post(BASE_URL + "/{id}/confirm", SETTLEMENT_ID))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Settlement not found"));
+        }
+
+        @Test
+        void pendingIsNotAStatusThatCanBeSetAndIs400() throws Exception {
+            when(settlementAccessService.updateSettlementStatus(eq(SETTLEMENT_ID), eq(SettlementStatus.PENDING), any(Caller.class)))
+                    .thenThrow(new IllegalArgumentException("A settlement can only be marked as CLAIMED, SETTLED or CANCELLED"));
+
+            mockMvc.perform(patch(BASE_URL + "/{id}/status", SETTLEMENT_ID).param("status", "PENDING"))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message").value("A settlement can only be marked as COMPLETED"));
+                    .andExpect(jsonPath("$.message").value("A settlement can only be marked as CLAIMED, SETTLED or CANCELLED"));
         }
 
         @Test

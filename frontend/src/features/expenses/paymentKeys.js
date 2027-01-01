@@ -1,10 +1,13 @@
-// One Idempotency-Key for each payment you're trying to make, sent with POST /api/settlements.
-// Every retry of the same payment sends the same key, so expense-service records it only once,
-// even when an earlier try failed halfway (recorded, but the answer never arrived).
+// One Idempotency-Key for each payment attempt you start, sent with POST /api/settlements.
+// Every retry of the same POST sends the same key, so expense-service starts the attempt only once,
+// even when an earlier try failed halfway (started, but the answer never arrived).
 //
-// The key is kept in sessionStorage, so it survives a page reload in the same tab, and forgotten once
-// the payment is marked as paid. It also expires after an hour, so a stale key can never be matched
-// with a later debt that happens to have the same people and amount.
+// The key is forgotten as soon as the attempt exists (the POST answered): from then on the attempt is
+// known by its settlementId, and the next attempt between the same people, for example after the
+// receiver cancelled one, always gets a new key. It is also forgotten when expense-service says the
+// key's attempt was cancelled (409). It is kept in sessionStorage, so it survives a page reload in the
+// same tab, and expires after an hour, so a stale key can never be matched with a later debt that
+// happens to have the same people and amount.
 
 const PREFIX = 'circleup.paymentKey:';
 const LIFETIME_MS = 60 * 60 * 1000;
@@ -30,7 +33,7 @@ export function paymentKeyFor(groupId, debt) {
   return key;
 }
 
-/** Call once the payment is marked as paid: the next payment between these people gets a new key. */
+/** Call once the attempt has been started, or its key was refused: the next attempt gets a new key. */
 export function forgetPaymentKey(groupId, debt) {
   try {
     sessionStorage.removeItem(storageName(groupId, debt));

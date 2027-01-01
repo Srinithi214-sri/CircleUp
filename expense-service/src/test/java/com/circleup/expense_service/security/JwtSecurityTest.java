@@ -119,6 +119,9 @@ class JwtSecurityTest {
                 post("/api/settlements").contentType(MediaType.APPLICATION_JSON).content(SETTLEMENT_JSON),
                 get("/api/settlements/settlement-1"),
                 get("/api/settlements/group/" + GROUP_ID),
+                post("/api/settlements/settlement-1/claim"),
+                post("/api/settlements/settlement-1/confirm"),
+                post("/api/settlements/settlement-1/cancel"),
                 patch("/api/settlements/settlement-1/status").param("status", "COMPLETED"));
     }
 
@@ -152,7 +155,23 @@ class JwtSecurityTest {
         void validRs256TokenIsAcceptedForSettlementApi() throws Exception {
             SettlementResponse response = new SettlementResponse();
             response.setSettlementId("settlement-1");
-            response.setStatus(SettlementStatus.COMPLETED);
+            response.setStatus(SettlementStatus.CLAIMED);
+            when(settlementService.claimPayment(eq("settlement-1"), any(Caller.class))).thenReturn(response);
+
+            mockMvc.perform(post("/api/settlements/settlement-1/claim")
+                            .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.validToken())))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("CLAIMED"));
+
+            verify(settlementService).claimPayment(eq("settlement-1"), any(Caller.class));
+        }
+
+        // Older clients still send COMPLETED; the access service treats it as SETTLED
+        @Test
+        void validRs256TokenIsAcceptedForTheOlderStatusRoute() throws Exception {
+            SettlementResponse response = new SettlementResponse();
+            response.setSettlementId("settlement-1");
+            response.setStatus(SettlementStatus.SETTLED);
             when(settlementService.updateSettlementStatus(
                     eq("settlement-1"), eq(SettlementStatus.COMPLETED), any(Caller.class)))
                     .thenReturn(response);
@@ -161,7 +180,7 @@ class JwtSecurityTest {
                             .param("status", "COMPLETED")
                             .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.validToken())))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.status").value("COMPLETED"));
+                    .andExpect(jsonPath("$.status").value("SETTLED"));
         }
 
         @ParameterizedTest

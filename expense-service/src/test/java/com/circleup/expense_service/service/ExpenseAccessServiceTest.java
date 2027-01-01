@@ -73,12 +73,15 @@ class ExpenseAccessServiceTest {
     @Mock
     private NotificationClient notificationClient;
 
+    @Mock
+    private ExpenseEvents expenseEvents;
+
     private ExpenseAccessService accessService;
 
     @BeforeEach
     void setUp() {
         accessService = new ExpenseAccessService(expenseService, balanceService, new GroupAccess(groupClient),
-                notificationClient);
+                notificationClient, expenseEvents);
     }
 
     // ---------- helpers ----------

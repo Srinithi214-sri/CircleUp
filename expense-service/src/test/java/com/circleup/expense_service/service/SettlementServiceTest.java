@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -36,6 +37,7 @@ import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.enums.SettlementStatus;
 import com.circleup.expense_service.exception.IdempotencyKeyReusedException;
 import com.circleup.expense_service.exception.SettlementNotFoundException;
+import com.circleup.expense_service.exception.SettlementStateConflictException;
 import com.circleup.expense_service.model.Settlement;
 import com.circleup.expense_service.repository.SettlementRepository;
 
@@ -147,6 +149,20 @@ class SettlementServiceTest {
                     .isInstanceOf(IdempotencyKeyReusedException.class);
             assertThatThrownBy(() -> settlementService.recordSettlement(request("carol", "alice", "10.00"), "key-1"))
                     .isInstanceOf(IdempotencyKeyReusedException.class);
+            verify(settlementRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void aRetryOfACancelledAttemptIsRefusedAndSavesNothing() {
+            Settlement earlier = stored(SETTLEMENT_ID, "bob", "alice", "45.50",
+                    SettlementStatus.CANCELLED, LocalDateTime.of(2026, 12, 25, 9, 0));
+            when(settlementRepository.findByGroupIdAndIdempotencyKey(GROUP_ID, "key-1")).thenReturn(Optional.of(earlier));
+
+            assertThatThrownBy(() -> settlementService.recordSettlement(request("bob", "alice", "45.50"), "key-1"))
+                    .isInstanceOf(SettlementStateConflictException.class)
+                    .hasMessage("This payment attempt was cancelled. Start a new attempt with a new Idempotency-Key.");
+            assertThat(earlier.getStatus()).isEqualTo(SettlementStatus.CANCELLED);
+            verify(settlementRepository, never()).save(any());
             verify(settlementRepository, never()).saveAndFlush(any());
         }
 
@@ -318,22 +334,26 @@ class SettlementServiceTest {
     // ---------- update status ----------
 
     @Nested
-    class UpdateSettlementStatus {
+    class ChangeStatus {
+
+        private void storedWith(SettlementStatus status) {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
+                    stored(SETTLEMENT_ID, "bob", "alice", "40.00", status, LocalDateTime.now())));
+        }
 
         @Test
-        void pendingToCompletedIsSavedAndReturned() {
+        void pendingToClaimedIsSavedAndReturned() {
             LocalDateTime createdAt = LocalDateTime.of(2026, 12, 10, 8, 0);
             Settlement entity = stored(SETTLEMENT_ID, "bob", "alice", "40.00",
                     SettlementStatus.PENDING, createdAt);
             when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(entity));
 
-            SettlementResponse response = settlementService.updateSettlementStatus(
-                    SETTLEMENT_ID, SettlementStatus.COMPLETED);
+            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.CLAIMED);
 
             Settlement saved = captureSaved();
 
             assertThat(saved).isSameAs(entity);
-            assertThat(saved.getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+            assertThat(saved.getStatus()).isEqualTo(SettlementStatus.CLAIMED);
             // Only the status changes.
             assertThat(saved.getSettlementId()).isEqualTo(SETTLEMENT_ID);
             assertThat(saved.getPaidBy()).isEqualTo("bob");
@@ -341,17 +361,16 @@ class SettlementServiceTest {
             assertThat(saved.getAmount()).isEqualByComparingTo("40.00");
             assertThat(saved.getCreatedAt()).isEqualTo(createdAt);
 
-            assertResponseMatches(response, saved);
-            assertThat(response.getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+            assertThat(change.changed()).isTrue();
+            assertResponseMatches(change.settlement(), saved);
+            assertThat(change.settlement().getStatus()).isEqualTo(SettlementStatus.CLAIMED);
         }
 
         @Test
         void locksAndFindsBeforeSaving() {
-            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
-                    stored(SETTLEMENT_ID, "bob", "alice", "40.00",
-                            SettlementStatus.PENDING, LocalDateTime.now())));
+            storedWith(SettlementStatus.PENDING);
 
-            settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
+            settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.CLAIMED);
 
             InOrder order = inOrder(settlementRepository);
             order.verify(settlementRepository).findByIdForUpdate(SETTLEMENT_ID);
@@ -359,48 +378,89 @@ class SettlementServiceTest {
             verifyNoMoreInteractions(settlementRepository);
         }
 
-        @Test
-        void completedToCompletedIsAllowed() {
-            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
-                    stored(SETTLEMENT_ID, "bob", "alice", "40.00",
-                            SettlementStatus.COMPLETED, LocalDateTime.now())));
-
-            SettlementResponse response = settlementService.updateSettlementStatus(
-                    SETTLEMENT_ID, SettlementStatus.COMPLETED);
-
-            assertThat(response.getStatus()).isEqualTo(SettlementStatus.COMPLETED);
-            assertThat(captureSaved().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
-        }
-
         @ParameterizedTest
-        @EnumSource(value = SettlementStatus.class, names = "COMPLETED", mode = EnumSource.Mode.EXCLUDE)
-        void onlyCompletedCanBeSet(SettlementStatus newStatus) {
-            // no cancelling and no reverting: a payment can only be marked as settled
-            assertThatThrownBy(() -> settlementService.updateSettlementStatus(SETTLEMENT_ID, newStatus))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("A settlement can only be marked as COMPLETED");
-            verifyNoMoreInteractions(settlementRepository);
+        @EnumSource(value = SettlementStatus.class, names = {"SETTLED", "CANCELLED"})
+        void aClaimedPaymentCanBeSettledOrCancelled(SettlementStatus target) {
+            storedWith(SettlementStatus.CLAIMED);
+
+            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, target);
+
+            assertThat(change.changed()).isTrue();
+            assertThat(change.settlement().getStatus()).isEqualTo(target);
+            assertThat(captureSaved().getStatus()).isEqualTo(target);
         }
 
-        @Test
-        void cancelledSettlementCannotBeCompletedAndIsLeftUnchanged() {
-            Settlement cancelled = stored(SETTLEMENT_ID, "bob", "alice", "40.00",
-                    SettlementStatus.CANCELLED, LocalDateTime.now());
-            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(cancelled));
+        // A retried request finds the payment already where it wanted it: nothing is saved and
+        // the caller is told nothing changed, so no second notification goes out
+        @ParameterizedTest
+        @EnumSource(value = SettlementStatus.class, names = {"CLAIMED", "SETTLED", "CANCELLED"})
+        void repeatingTheSameMoveChangesNothing(SettlementStatus status) {
+            storedWith(status);
 
-            assertThatThrownBy(() ->
-                    settlementService.updateSettlementStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("A cancelled settlement cannot be marked as COMPLETED");
-            assertThat(cancelled.getStatus()).isEqualTo(SettlementStatus.CANCELLED);
+            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, status);
+
+            assertThat(change.changed()).isFalse();
+            assertThat(change.settlement().getStatus()).isEqualTo(status);
             verify(settlementRepository, never()).save(any());
         }
 
         @Test
+        void aLegacyCompletedPaymentIsAlreadySettled() {
+            storedWith(SettlementStatus.COMPLETED);
+
+            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.SETTLED);
+
+            assertThat(change.changed()).isFalse();
+            assertThat(change.settlement().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+            verify(settlementRepository, never()).save(any());
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+                "PENDING, SETTLED",
+                "PENDING, CANCELLED",
+                "SETTLED, CLAIMED",
+                "SETTLED, CANCELLED",
+                "CANCELLED, CLAIMED",
+                "CANCELLED, SETTLED",
+                "COMPLETED, CLAIMED",
+                "COMPLETED, CANCELLED"
+        })
+        void aMoveTheCurrentStatusDoesNotAllowIsAConflictAndChangesNothing(
+                SettlementStatus current, SettlementStatus target) {
+            Settlement entity = stored(SETTLEMENT_ID, "bob", "alice", "40.00", current, LocalDateTime.now());
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> settlementService.changeStatus(SETTLEMENT_ID, target))
+                    .isInstanceOf(SettlementStateConflictException.class);
+            assertThat(entity.getStatus()).isEqualTo(current);
+            verify(settlementRepository, never()).save(any());
+        }
+
+        @Test
+        void theConflictMessageSaysWhyTheMoveIsRefused() {
+            storedWith(SettlementStatus.PENDING);
+
+            assertThatThrownBy(() -> settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.SETTLED))
+                    .isInstanceOf(SettlementStateConflictException.class)
+                    .hasMessage("This payment hasn't been marked as paid yet, so it can't be confirmed as received.");
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = SettlementStatus.class, names = {"PENDING", "COMPLETED"})
+        void onlyClaimedSettledOrCancelledCanBeSet(SettlementStatus target) {
+            // no reverting to PENDING, and COMPLETED is only a legacy value
+            assertThatThrownBy(() -> settlementService.changeStatus(SETTLEMENT_ID, target))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("A settlement can only be marked as CLAIMED, SETTLED or CANCELLED");
+            verifyNoMoreInteractions(settlementRepository);
+        }
+
+        @Test
         void missingStatusIsRejected() {
-            assertThatThrownBy(() ->
-                    settlementService.updateSettlementStatus(SETTLEMENT_ID, null))
-                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> settlementService.changeStatus(SETTLEMENT_ID, null))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Settlement status is required");
             verifyNoMoreInteractions(settlementRepository);
         }
 
@@ -408,34 +468,9 @@ class SettlementServiceTest {
         void missingSettlementIsNotFound() {
             when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> settlementService.updateSettlementStatus(
-                    SETTLEMENT_ID, SettlementStatus.COMPLETED))
+            assertThatThrownBy(() -> settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.CLAIMED))
                     .isInstanceOf(SettlementNotFoundException.class);
-        }
-
-        // What decides whether the payer and the receiver are notified
-        @Test
-        void changeStatusSaysWhenThisCallCompletedThePayment() {
-            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
-                    stored(SETTLEMENT_ID, "bob", "alice", "40.00",
-                            SettlementStatus.PENDING, LocalDateTime.now())));
-
-            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
-
-            assertThat(change.completedNow()).isTrue();
-            assertThat(change.settlement().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
-        }
-
-        @Test
-        void changeStatusOnAnAlreadyCompletedPaymentDoesNotCountAgain() {
-            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(
-                    stored(SETTLEMENT_ID, "bob", "alice", "40.00",
-                            SettlementStatus.COMPLETED, LocalDateTime.now())));
-
-            StatusChange change = settlementService.changeStatus(SETTLEMENT_ID, SettlementStatus.COMPLETED);
-
-            assertThat(change.completedNow()).isFalse();
-            assertThat(change.settlement().getStatus()).isEqualTo(SettlementStatus.COMPLETED);
+            verify(settlementRepository, never()).save(any());
         }
     }
 }

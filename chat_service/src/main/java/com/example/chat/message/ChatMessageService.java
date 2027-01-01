@@ -251,6 +251,32 @@ public class ChatMessageService {
         return MessageResponse.from(message);
     }
 
+    public static final String EXPENSE_DELETED_TEXT = "This expense was deleted.";
+    private static final String EXPENSE_DELETED_METADATA = "{\"expenseDeleted\":true}";
+
+    /**
+     * Expense-service deleted an expense: its EXPENSE_ACTIVITY card in the group stays, showing
+     * {@link #EXPENSE_DELETED_TEXT} instead of the title, amount and payer. Returns the updated card
+     * to broadcast, or empty when the group has no card for that expense, the sender already
+     * deleted the card, or it was already marked (an event read twice changes nothing).
+     */
+    @Transactional
+    public Optional<MessageResponse> markExpenseDeleted(UUID groupId, UUID expenseId) {
+        Optional<ChatMessage> found = repository.findByGroupIdAndMessageTypeAndReferenceId(
+                groupId, MessageType.EXPENSE_ACTIVITY, expenseId);
+        if (found.isEmpty() || found.get().isDeleted()
+                || EXPENSE_DELETED_METADATA.equals(found.get().getMetadata())) {
+            return Optional.empty();
+        }
+        ChatMessage card = found.get();
+        card.markExpenseDeleted(EXPENSE_DELETED_TEXT, EXPENSE_DELETED_METADATA);
+        ChatMessage saved = repository.save(card);
+        if (cache != null) {
+            cache.evictRecentMessages(groupId);
+        }
+        return Optional.of(hydrateSingle(saved));
+    }
+
     /** Soft-deletes a message during platform moderation action. */
     @Transactional
     public Optional<MessageResponse> softDeleteByModerator(UUID groupId, Long messageId, AuthenticatedUser moderator) {
