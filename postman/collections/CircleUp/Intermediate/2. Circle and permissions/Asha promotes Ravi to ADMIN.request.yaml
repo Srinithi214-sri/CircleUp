@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/{{groupId}}/members/{{raviId}}"
+method: PATCH
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "role": "ADMIN"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      const ravi = pm.response.json().members.find((m) => m.userId === pm.collectionVariables.get('raviId'));
+      pm.test('Ravi is ADMIN', () => pm.expect(ravi.role).to.eql('ADMIN'));
+    language: text/javascript
+order: 15000

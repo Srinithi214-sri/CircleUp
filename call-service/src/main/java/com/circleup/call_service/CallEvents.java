@@ -1,7 +1,9 @@
 package com.circleup.call_service;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +45,13 @@ public class CallEvents {
     public void toCircle(UUID groupId, String type, UUID startedBy, String startedByName) {
         publish("circleup:group-events", Map.of("type", type, "groupId", groupId.toString(),
                 "userId", startedBy.toString(), "name", startedByName));
+    }
+
+    /** CALL_STARTED with recipient member ids, so notification-service can send Web Push without a token. */
+    public void toCircle(UUID groupId, String type, UUID startedBy, String startedByName, List<UUID> members) {
+        String memberIds = members.stream().map(UUID::toString).collect(Collectors.joining(","));
+        publish("circleup:group-events", Map.of("type", type, "groupId", groupId.toString(),
+                "userId", startedBy.toString(), "name", startedByName, "members", memberIds));
     }
 
     private void publish(String stream, Map<String, String> fields) {

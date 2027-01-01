@@ -1138,8 +1138,7 @@
 }
 
 .chat-msg__status--read {
-  color: #ffffff;
-  opacity: 1;
+  color: #4fd1ff;
 }
 
 .chat-msg__actions {

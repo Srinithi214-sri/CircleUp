@@ -1,0 +1,24 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/{{groupId}}/invites"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "phone": "+919876543211"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+      const body = pm.response.json();
+      pm.collectionVariables.set('cancelInviteId', body.inviteId);
+      pm.collectionVariables.set('cancelInviteToken', body.link.split('/invite/')[1]);
+    language: text/javascript
+order: 9000

@@ -9,7 +9,7 @@ This service does two jobs:
  who calls it                         what it does                     what it uses
  browsers   REST /notifications  ──▶  save and list notifications ──▶  Postgres notify_db
  expense-service   gRPC :9091    ──▶                              ──▶  group-service (gRPC: who is a member)
- browsers   WebSocket /notification/ws ◀─▶  live updates, call signals  ◀──  Valkey (circleup:realtime-events, ...)
+ browsers   WebSocket /notification/ws ◀─▶  live updates                ◀──  Valkey (circleup:realtime-events, ...)
 ```
 
 - Port: **8086** for REST and the WebSocket, **9091** for gRPC
@@ -24,7 +24,10 @@ The code keeps the two jobs apart: the notification side is in `controller`, `se
 
 | Request | What it does |
 |---|---|
-| `GET /notifications` | Your 50 newest notifications, newest first |
+| `GET /notifications?limit=50` | Your newest notifications, newest first (at most 50) |
+| `GET /notifications?before={id}` | The ones after that: send the `id` of the last one you have |
+| `GET /notifications/unread-count` | `{ "unread": 3 }`, also when there are more than 50. Muted groups don't count. |
+| `PATCH /notifications/groups/{groupId}/read` | Marks everything about one group as read |
 | `PATCH /notifications/{id}/read` | Marks one of yours as read |
 | `PATCH /notifications/read` | Marks all of yours as read |
 | `GET /notifications/preferences` | Your settings: `{ "disabledTypes": ["CHAT"], "mutedGroupIds": ["..."] }` |
@@ -43,6 +46,7 @@ All need `Authorization: Bearer <token>`. Other services create notifications ov
 | `SendNotification` | any service; event-service after an event is created or cancelled | every other member of the group | the one sent (`EVENT` from event-service) | the one sent, e.g. `New event: Board game night (28 Dec, 18:00)` |
 | `ExpenseCreated` | expense-service, after an expense is saved | its participants, except the creator | `EXPENSE` | `New expense: Dinner (90.00)` |
 | `PaymentCompleted` | expense-service, the first time a payment is marked as paid | the payer and the receiver, except whoever marked it | `PAYMENT` | to the receiver `Ravi paid you 500.00`; to the payer `Your payment of 500.00 to Meera was marked as paid` |
+| `ChatMessageSent` | chat-service, after a message is sent | the members it lists, except the sender | `CHAT` | only a pop-up, never in the bell: `Asha: See you at 7` |
 
 Changes to a group itself are not sent over gRPC: they come from group-service's events (see `events/GroupChangeNotifier`), have the type `GROUP`, and go to everyone in the group except whoever made the change. For example `Ravi joined Trip`, `Asha renamed Goa to Trip`, `Asha made you an admin of Trip` (only to that member) and `Asha removed you from Trip`.
 
@@ -56,6 +60,8 @@ Only group members are notified, except for that last one and a deleted group. F
                "message": "New expense: Dinner (90.00)", "referenceId": "...",
                "read": false, "createdAt": "2026-12-24T10:15:00Z" } }
 ```
+
+Notifications are deleted after 90 days (`circleup.notifications.keep-for`).
 
 **Pop-ups when CircleUp is closed (Web Push).** Each new notification is also sent, encrypted, to every browser where the recipient turned pop-ups on, unless they muted the group. It goes through the browser maker's push server (Google, Mozilla, Apple or Microsoft), and `frontend/public/sw.js` shows it. This needs `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env` (make them with `npx web-push generate-vapid-keys`); without them pop-ups are off and everything else works. Changing the keys means everyone has to turn pop-ups on again. Browsers require HTTPS for this, except on localhost.
 
@@ -106,7 +112,6 @@ What can go wrong when connecting:
 | Destination | Who can subscribe | What arrives |
 |---|---|---|
 | `/user/queue/updates` | anyone connected | Things meant only for you: `{ "type": "...", "payload": {...} }` |
-| `/user/queue/call` | anyone connected | Call signals sent to you (see section 3) |
 | `/user/queue/errors` | anyone connected | Why a subscription or a message of yours was refused |
 | `/topic/groups/{groupId}` | members of that group only | Everything published to that group: `{ "type": "...", "payload": {...} }` |
 
@@ -140,34 +145,9 @@ The frontend should close that group's screen when it sees this.
 
 ---
 
-## 3. Call signalling (for the Call team)
+## 3. Calls
 
-Before two browsers can talk with WebRTC, they have to swap a few messages (offer, answer, ICE candidates). This service relays those messages. The audio and video don't go through it.
-
-**Send:**
-
-```js
-client.publish({
-  destination: '/app/call.signal',
-  body: JSON.stringify({
-    toUserId: '6f1e...',            // who you're calling
-    kind: 'OFFER',                  // RING | ACCEPT | DECLINE | OFFER | ANSWER | ICE_CANDIDATE | HANG_UP
-    data: { sdp: offer.sdp },       // anything; passed through untouched
-  }),
-});
-```
-
-**The other person receives** on `/user/queue/call`:
-
-```json
-{ "fromUserId": "a41c...", "toUserId": "6f1e...", "kind": "OFFER", "data": { "sdp": "..." } }
-```
-
-- `fromUserId` is always taken from the sender's login. If you put a `fromUserId` in the body, it's ignored, so nobody can pretend to be someone else.
-- It works when the two people are connected to different instances, because the signal travels through Valkey pub/sub (channel `circleup:call-signals`).
-- **No call state is kept.** The service doesn't know whether a call is ringing or in progress. Your frontend keeps track of that. If the other person isn't connected, the signal is simply lost; time out a `RING` that gets no answer.
-- A bad body (missing `toUserId` or `kind`, or an unknown `kind`) gets a `400` problem on `/user/queue/errors`, and the connection stays open.
-- Sending to anything other than `/app/...` is not allowed. You get an `ERROR` frame and the connection closes.
+Nothing is sent from the browser over this connection: a `SEND` gets an `ERROR` frame and the connection closes. Ringing comes from call-service through `circleup:realtime-events`, and LiveKit carries the audio and video.
 
 ---
 
@@ -232,7 +212,10 @@ Things to know:
 | `GROUP_DELETED` | `groupId` | The group's notifications are deleted, and the others are told it is gone. The remembered memberships for that group are forgotten, so nobody can subscribe to it again. Nothing more is sent to its topic. |
 | `MEMBER_REMOVED` | `groupId`, `userId`, `name`, `removedBy` | Published when someone leaves or is removed. That user's subscription to the group is ended, and every connection they have gets `GROUP_ACCESS_ENDED`, whether or not it was subscribed to the group. They and the others are notified. |
 | `MEMBER_ADDED`, `GROUP_RENAMED`, `ROLE_CHANGED` | see group-service's `GroupEventPublisher` | The others are notified. |
-| `CALL_STARTED`, `CALL_ENDED` | `groupId`, `userId`, `name` | Nothing here. chat-service writes them as lines in the chat. Ringing comes from call-service through `circleup:realtime-events`. |
+| `CALL_STARTED` | `groupId`, `userId`, `name`, `members`, and `callId` for an event's call | A pop-up to `members`, not saved in the bell, if the call started less than 45 seconds ago. chat-service also writes a line in the chat. Ringing in open pages comes from call-service through `circleup:realtime-events`. |
+| `CALL_ENDED` | `groupId`, `userId`, `name` | Nothing here. chat-service writes a line in the chat. |
+
+**When handling an event fails** (the database is down, for example), it stays on Valkey's pending list, and `events/PendingEvents` tries it again every minute. After a day it is moved to the stream `circleup:group-events:failed:notification-service`, for a person to look at. An event that arrives twice is handled once: `handled_events` remembers each `messageId`.
 
 ---
 
@@ -241,7 +224,7 @@ Things to know:
 Open WebSockets stay open, and notifications are still saved and listed. The service logs `Could not read from Valkey, trying again in 5 seconds` and keeps retrying. Once Valkey is back, reading carries on from the last entry this instance read, so entries added in between aren't skipped. While it's down:
 
 - new notifications aren't pushed live; they show up on the next `GET /notifications`
-- a call signal is delivered only if both people are on the same instance
+- group events wait in group-service, and arrive late
 
 `/actuator/health` doesn't include Valkey on purpose. If it did, Docker would mark the service unhealthy during a Valkey outage, even though connected users are fine. It does include the database, because without it notifications can't be saved.
 
@@ -263,7 +246,7 @@ cd notification-service
 DB_PASSWORD=... JWT_PUBLIC_KEY_PATH=../secrets/jwt-public.pem ./mvnw spring-boot:run
 ```
 
-Tests (no Docker, Postgres, Valkey or group-service needed; they use an in-memory database, make their own throwaway RSA keys and fake group-service):
+Tests (these need Docker: they start their own throwaway Postgres and Valkey, make their own throwaway RSA keys and fake group-service):
 
 ```bash
 ./mvnw test
@@ -281,7 +264,7 @@ Tests (no Docker, Postgres, Valkey or group-service needed; they use an in-memor
 | `JWT_PUBLIC_KEY_PATH` | (required) | The public key that checks login tokens (the same one group-service uses) |
 | `spring.data.redis.host` / `.port` | `localhost` / `6379` | Valkey |
 | `spring.grpc.client.channel.groups.target` | `static://localhost:9090` | group-service's gRPC address |
-| `circleup.realtime.allowed-origins` | `http://localhost:3000,http://localhost:5173` | Which web pages may open a WebSocket. Add the real frontend address when it's deployed. |
+| `circleup.realtime.allowed-origins` (`WEBSOCKET_ALLOWED_ORIGINS`) | `http://localhost:3000,http://localhost:5173` | Which web pages may open a WebSocket. Add the real frontend address when it's deployed. |
 | `circleup.realtime.membership-cache-ttl` | `60s` | How long a "yes, they're a member" answer is remembered |
 
 ---
@@ -294,14 +277,13 @@ Tests (no Docker, Postgres, Valkey or group-service needed; they use an in-memor
 | `controller` | `GET /notifications`, mark as read, and the gRPC endpoint other services call |
 | `service` | Saves notifications for the right members, then pushes each one live |
 | `push` | Web Push: sends pop-ups to browsers, even with CircleUp closed |
-| `events` | Deletes a deleted group's notifications (reads `circleup:group-events` with a consumer group) |
+| `events` | Notifies members about changes to their group (reads `circleup:group-events` with a consumer group) and retries events that failed |
 | `model`, `repository`, `dto`, `exception` | The notifications table and what the API returns |
 | `realtime` | `WebSocketConfiguration`: STOMP setup, heartbeats, destinations |
 | `realtime/security` | Checks the token on CONNECT, decides who may subscribe to what, turns refusals into problem messages |
 | `realtime/session` | Keeps track of open connections and closes them when their token expires |
 | `realtime/membership` | Asks group-service whether someone is a member, and remembers the answer |
 | `realtime/delivery` | Reads the Valkey streams and delivers to groups and users; publishes the live notification updates |
-| `realtime/call` | Relays call signals through Valkey pub/sub |
 | `realtime/error` | The JSON problem format, and sending problems to `/user/queue/errors` |
 
 `circleup:group-events` is read twice, on purpose: `events/GroupEventListener` deletes rows once (a consumer group), and `realtime/delivery/GroupAccessListener` runs on every copy to end that copy's own subscriptions. `realtime/delivery/ValkeyStreamsConfiguration` explains why.

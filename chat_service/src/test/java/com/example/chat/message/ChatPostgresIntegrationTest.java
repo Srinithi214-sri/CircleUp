@@ -19,6 +19,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.example.chat.receipt.ChatGroupReadState;
+import com.example.chat.receipt.ChatGroupReadStateId;
+import com.example.chat.receipt.ChatGroupReadStateRepository;
 import com.example.chat.report.MessageReport;
 import com.example.chat.report.MessageReportRepository;
 import com.example.chat.report.ReportReason;
@@ -63,6 +66,28 @@ class ChatPostgresIntegrationTest {
 
     @Autowired private ChatMessageRepository messageRepository;
     @Autowired private MessageReportRepository reportRepository;
+    @Autowired private ChatGroupReadStateRepository readStateRepository;
+
+    @Test
+    void readWatermarksOnlyMoveForward() {
+        Assumptions.assumeTrue(DOCKER_AVAILABLE, "Docker daemon is not available");
+        UUID group = UUID.randomUUID();
+        UUID user = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-29T12:00:00Z");
+
+        assertThat(readStateRepository.advance(group, user, 5, 0, now)).isEqualTo(1);
+        assertThat(readStateRepository.findById(new ChatGroupReadStateId(group, user)).orElseThrow().getReadAt()).isNull();
+        assertThat(readStateRepository.advance(group, user, 10, 10, now.plusSeconds(1))).isEqualTo(1);
+        // A late "delivered" must not undo the read
+        assertThat(readStateRepository.advance(group, user, 7, 0, now.plusSeconds(2))).isZero();
+        assertThat(readStateRepository.advance(group, user, 12, 0, now.plusSeconds(3))).isEqualTo(1);
+
+        ChatGroupReadState state = readStateRepository.findById(new ChatGroupReadStateId(group, user)).orElseThrow();
+        assertThat(state.getLastReadMessageId()).isEqualTo(10);
+        assertThat(state.getReadAt()).isEqualTo(now.plusSeconds(1));
+        assertThat(state.getLastDeliveredMessageId()).isEqualTo(12);
+        assertThat(state.getDeliveredAt()).isEqualTo(now.plusSeconds(3));
+    }
 
     @Test
     void fullTextSearchFindsMatchingActiveMessagesAndExcludesDeletedAndOtherGroups() {

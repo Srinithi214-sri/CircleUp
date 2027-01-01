@@ -1,0 +1,30 @@
+$kind: http-request
+url: "{{baseUrl}}/groups"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "groupName": "Trip",
+      "groupDescription": "Intermediate tests"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('Asha is the owner', () => {
+        const body = pm.response.json();
+        pm.expect(body.groupOwnerId).to.eql(pm.collectionVariables.get('ashaId'));
+        pm.expect(body.memberCount).to.eql(1);
+        pm.expect(body.inviteCode).to.be.undefined;
+        pm.collectionVariables.set('groupId', body.groupId);
+      });
+    language: text/javascript
+order: 1000

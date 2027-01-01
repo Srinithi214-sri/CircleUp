@@ -151,7 +151,7 @@ routes:
       discovery_type: eureka
       type: roundrobin
 
-  # Live updates (new notifications, call signals) over a WebSocket.
+  # Live updates (new notifications, chat, ringing calls) over a WebSocket.
   - id: notification-websocket
     uri: /notification/ws
     enable_websocket: true

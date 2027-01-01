@@ -1,12 +1,9 @@
 package com.example.circleup.service;
 
-import java.security.SecureRandom;
 import java.time.LocalDate;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -19,15 +16,11 @@ import com.example.circleup.dto.GroupUpdateRequest;
 import com.example.circleup.events.GroupChange;
 import com.example.circleup.events.GroupDeletedEvent;
 import com.example.circleup.events.GroupRenamedEvent;
-import com.example.circleup.events.MemberAddedEvent;
 import com.example.circleup.events.MemberRemovedEvent;
 import com.example.circleup.events.RoleChangedEvent;
-import com.example.circleup.exception.AlreadyGroupMemberException;
-import com.example.circleup.exception.GroupFullException;
 import com.example.circleup.exception.GroupNotFoundException;
 import com.example.circleup.exception.GroupPermissionException;
 import com.example.circleup.exception.InvalidRoleChangeException;
-import com.example.circleup.exception.InviteNotFoundException;
 import com.example.circleup.exception.NotGroupMemberException;
 import com.example.circleup.exception.OwnerCannotLeaveException;
 import com.example.circleup.model.GroupMember;
@@ -41,21 +34,13 @@ import com.example.circleup.repository.GroupRepository;
 @Service
 public class GroupService {
 
-    //No 0/O or 1/I, so codes are easy to read out and type
-    private static final String INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    private static final int INVITE_LENGTH = 10;
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     private final GroupRepository groupRepository;
     private final ApplicationEventPublisher events;
-    private final int maxMembers;
 
     public GroupService(GroupRepository groupRepository,
-                        ApplicationEventPublisher events,
-                        @Value("${circleup.groups.max-members}") int maxMembers) {
+                        ApplicationEventPublisher events) {
         this.groupRepository = groupRepository;
         this.events = events;
-        this.maxMembers = maxMembers;
     }
 
     //Add a new group. The creator is its owner and first member.
@@ -64,7 +49,6 @@ public class GroupService {
         Groups newGroup = new Groups();
         newGroup.setGroupName(groupCreateRequest.getGroupName().trim());
         newGroup.setGroupDescription(blankToNull(groupCreateRequest.getGroupDescription()));
-        newGroup.setInviteCode(newInviteCode());
         newGroup.setCreatedAt(LocalDate.now());
         newGroup.addMember(ownerId, ownerName, GroupRole.OWNER);
 
@@ -161,39 +145,6 @@ public class GroupService {
         return group;
     }
 
-    //Join a group with its invite code
-    @Transactional
-    public Groups joinGroup(String inviteCode, UUID userId, String name) {
-        //Locks the group until the transaction ends, so the checks below cannot race with another join
-        Groups group = groupRepository.findByInviteCode(inviteCode.trim().toUpperCase(Locale.ROOT))
-                .orElseThrow(InviteNotFoundException::new);
-
-        if (group.isMember(userId)) {
-            throw new AlreadyGroupMemberException(group.getGroupId(), userId);
-        }
-        if (group.getMembers().size() >= maxMembers) {
-            throw new GroupFullException(group.getGroupId(), maxMembers);
-        }
-
-        GroupMember joined = group.addMember(userId, name, GroupRole.MEMBER);
-        events.publishEvent(new MemberAddedEvent(GroupChange.of(group, joined)));
-        return group;
-    }
-
-    //The code people need to join (owner and admins)
-    public String getInviteCode(UUID groupId, UUID requesterId) {
-        return findGroupForRole(groupId, requesterId, GroupRole.ADMIN, "see the invite code").getInviteCode();
-    }
-
-    //A new invite code; the old one stops working (owner and admins).
-    //Useful when the code was shared with the wrong people.
-    @Transactional
-    public String renewInviteCode(UUID groupId, UUID requesterId) {
-        Groups group = findGroupForRole(groupId, requesterId, GroupRole.ADMIN, "renew the invite code");
-        group.setInviteCode(newInviteCode());
-        return group.getInviteCode();
-    }
-
     //Remove memberId from a group. Anyone can remove themselves (leave). The owner can remove anyone else;
     //admins can remove normal members but not other admins. The owner cannot leave: they must hand
     //the group over first, or delete it.
@@ -239,19 +190,6 @@ public class GroupService {
             throw new GroupPermissionException(groupId, action);
         }
         return group;
-    }
-
-    //A random code no other group has. SecureRandom, so codes cannot be guessed from earlier ones.
-    private String newInviteCode() {
-        String code;
-        do {
-            StringBuilder builder = new StringBuilder(INVITE_LENGTH);
-            for (int i = 0; i < INVITE_LENGTH; i++) {
-                builder.append(INVITE_ALPHABET.charAt(RANDOM.nextInt(INVITE_ALPHABET.length())));
-            }
-            code = builder.toString();
-        } while (groupRepository.existsByInviteCode(code));
-        return code;
     }
 
     private static String blankToNull(String text) {

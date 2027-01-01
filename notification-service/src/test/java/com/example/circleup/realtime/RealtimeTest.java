@@ -1,8 +1,5 @@
 package com.example.circleup.realtime;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
@@ -33,8 +30,7 @@ import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
-import com.example.circleup.realtime.call.CallSignalPublisher;
-import com.example.circleup.realtime.call.CallSignalRelay;
+import com.example.circleup.TestContainers;
 import com.example.circleup.realtime.delivery.GroupAccessListener;
 import com.example.circleup.realtime.delivery.RealtimeStreamListener;
 import com.example.circleup.realtime.membership.GroupMembershipClient;
@@ -47,8 +43,7 @@ import com.nimbusds.jwt.SignedJWT;
 //Starts the whole app on a random port, with a throwaway key pair to sign tokens the same way
 //authentication-service does, and connects to it with a real STOMP client like a browser would.
 //
-//Fakes: group-service (GroupMembershipClient) and Valkey (the tests call the stream listeners directly,
-//and call signals published "to Valkey" come straight back to this copy, as if Valkey had relayed them).
+//Fakes: group-service (GroupMembershipClient) and Valkey (the tests call the stream listeners directly).
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 abstract class RealtimeTest {
@@ -60,12 +55,6 @@ abstract class RealtimeTest {
 
     @MockitoBean
     protected GroupMembershipClient groups;
-
-    @MockitoBean
-    protected CallSignalPublisher callSignalPublisher;
-
-    @Autowired
-    private CallSignalRelay callSignalRelay;
 
     @Autowired
     protected RealtimeStreamListener realtimeEvents;
@@ -84,17 +73,13 @@ abstract class RealtimeTest {
                 + Base64.getMimeEncoder().encodeToString(KEYS.getPublic().getEncoded())
                 + "\n-----END PUBLIC KEY-----\n");
         registry.add("JWT_PUBLIC_KEY_PATH", file::toString);
+        TestContainers.useDatabase(registry);
     }
 
     @BeforeEach
     void startClient() {
         stompClient = new WebSocketStompClient(new StandardWebSocketClient());
         stompClient.setMessageConverter(new JacksonJsonMessageConverter());
-        //Valkey's part: a published call signal is delivered by "every copy", which here is this one
-        doAnswer(call -> {
-            callSignalRelay.deliver(call.getArgument(0));
-            return null;
-        }).when(callSignalPublisher).publish(any());
     }
 
     @AfterEach

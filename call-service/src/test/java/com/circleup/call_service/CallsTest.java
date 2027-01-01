@@ -38,7 +38,7 @@ class CallsTest {
     void theFirstPersonRingsTheOthersAndLaterOnesDoNot() {
         calls.joining(CIRCLE, RAVI, "Ravi", "token");
 
-        verify(events, times(1)).toCircle(CIRCLE, "CALL_STARTED", ASHA, "Asha");
+        verify(events, times(1)).toCircle(CIRCLE, "CALL_STARTED", ASHA, "Asha", List.of(RAVI));
         verify(events).toUser(RAVI, "CALL_STARTED", Map.of("groupId", CIRCLE.toString(), "callerName", "Asha"));
         verify(events, never()).toUser(eq(ASHA), any(), any());
         verify(events).toUser(RAVI, "CALL_JOINED", THE_CIRCLE);

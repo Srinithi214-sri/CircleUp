@@ -6,6 +6,7 @@ import { deletePushSubscription, getPushKey, savePushSubscription } from './api.
 import { pushState, subscribeToPush, unsubscribeFromPush } from './push.js';
 
 const TYPES = [
+  ['CALL', 'Calls'],
   ['EVENT', 'Events'],
   ['EXPENSE', 'Expenses'],
   ['PAYMENT', 'Payments'],
@@ -89,7 +90,7 @@ export default function NotificationSettings({ token, notifications, circles }) 
         <fieldset className="note-settings__group" disabled={action.busy}>
           <legend className="members__settings-title">Mute circles</legend>
           <p className="note-settings__hint">
-            A muted circle’s notifications stay in the list, but don’t add to the bell’s number or pop up. Calls still ring.
+            A muted circle’s notifications stay in the list, but don’t add to the bell’s number or pop up.
           </p>
           {items.map((c) => (
             <label key={c.groupId} className="note-settings__row">

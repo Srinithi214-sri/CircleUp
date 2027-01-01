@@ -1,0 +1,35 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/{{groupId}}/events"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "Dinner",
+      "location": "Ooty",
+      "startDateTime": "{{eventStart}}",
+      "endDateTime": "{{eventEnd}}"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      // Tomorrow, for two hours
+      const start = Date.now() + 24 * 60 * 60 * 1000;
+      pm.collectionVariables.set('eventStart', new Date(start).toISOString());
+      pm.collectionVariables.set('eventEnd', new Date(start + 2 * 60 * 60 * 1000).toISOString());
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+
+      pm.test('Saves the event id', () => {
+        pm.collectionVariables.set('eventId', pm.response.json().data.eventId);
+      });
+    language: text/javascript
+order: 1000

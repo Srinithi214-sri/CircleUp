@@ -99,7 +99,7 @@ export default function CallPage() {
         token={call.token}
         connect
         audio
-        video
+        video={false}
         data-lk-theme="default"
         style={{ height: '100dvh' }}
         onDisconnected={handleDisconnected}

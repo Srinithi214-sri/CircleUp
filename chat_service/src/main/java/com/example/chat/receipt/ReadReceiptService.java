@@ -70,11 +70,10 @@ public class ReadReceiptService {
     public ReadStateResponse markDelivered(UUID groupId, long messageId, AuthenticatedUser user) {
         groupAccessService.requireMember(groupId, user);
         requireMessageInGroup(groupId, messageId);
-        ChatGroupReadState state = readStateRepository.findById(new ChatGroupReadStateId(groupId, user.userId()))
-                .orElseGet(() -> new ChatGroupReadState(groupId, user.userId()));
         Instant now = clock.instant();
-        boolean changed = state.advanceDelivered(messageId, now);
-        ChatGroupReadState saved = readStateRepository.save(state);
+        boolean changed = readStateRepository.advance(groupId, user.userId(), messageId, 0L, now) > 0;
+        ChatGroupReadState saved = readStateRepository.findById(new ChatGroupReadStateId(groupId, user.userId()))
+                .orElseThrow();
         if (changed && messagingTemplate != null) {
             messagingTemplate.convertAndSend("/topic/groups/" + groupId, new ReceiptBroadcastEvent(
                     "DELIVERY_RECEIPT_UPDATED", groupId, user.userId(),
@@ -87,11 +86,10 @@ public class ReadReceiptService {
     public ReadStateResponse markRead(UUID groupId, long messageId, AuthenticatedUser user) {
         groupAccessService.requireMember(groupId, user);
         requireMessageInGroup(groupId, messageId);
-        ChatGroupReadState state = readStateRepository.findById(new ChatGroupReadStateId(groupId, user.userId()))
-                .orElseGet(() -> new ChatGroupReadState(groupId, user.userId()));
         Instant now = clock.instant();
-        boolean changed = state.advanceRead(messageId, now);
-        ChatGroupReadState saved = readStateRepository.save(state);
+        boolean changed = readStateRepository.advance(groupId, user.userId(), messageId, messageId, now) > 0;
+        ChatGroupReadState saved = readStateRepository.findById(new ChatGroupReadStateId(groupId, user.userId()))
+                .orElseThrow();
         if (changed && messagingTemplate != null) {
             messagingTemplate.convertAndSend("/topic/groups/" + groupId, new ReceiptBroadcastEvent(
                     "READ_RECEIPT_UPDATED", groupId, user.userId(),

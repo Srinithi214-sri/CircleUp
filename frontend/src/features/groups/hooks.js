@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router';
 import { clearToken, rememberDestination } from '../../auth.js';
 
@@ -75,6 +75,16 @@ export function useAction() {
 
   return { busy, error, run, clearError: useCallback(() => setError(null), []) };
 }
+
+function onVisibilityChange(callback) {
+  document.addEventListener('visibilitychange', callback);
+  return () => document.removeEventListener('visibilitychange', callback);
+}
+
+const isPageVisible = () => document.visibilityState !== 'hidden';
+
+/** true while this browser tab is the one being looked at. */
+export const usePageVisible = () => useSyncExternalStore(onVisibilityChange, isPageVisible);
 
 /** true while the window is at least this wide; follows resizing. */
 export function useWideScreen(minWidth = 860) {

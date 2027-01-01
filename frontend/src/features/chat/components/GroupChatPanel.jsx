@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { readSession } from '../../../auth.js';
 import { computeCallAvailableAt, applyLiveCallEvent, indexActiveCallsByEvent } from '../../calls/activeCalls.js';
@@ -7,6 +7,7 @@ import { getEvent, getEventPoll, submitRsvp } from '../../events/api.js';
 import EventPollResponsesDialog from '../../events/EventPollResponsesDialog.jsx';
 import PlanEventDialog from '../../events/PlanEventDialog.jsx';
 import { describeError } from '../../groups/errors.js';
+import { usePageVisible } from '../../groups/hooks.js';
 import {
   deleteGroupMessage,
   editGroupMessage,
@@ -26,7 +27,6 @@ import {
   latestOtherMessageId,
   mergeMessages,
   normalizeId,
-  unreadChatNotificationsForGroup,
 } from '../chatUtils.js';
 import ChatSearchBar from './ChatSearchBar.jsx';
 import MessageInput from './MessageInput.jsx';
@@ -42,13 +42,6 @@ const STATUS_LABELS = {
   offline: 'Offline',
   error: 'Connection issue',
 };
-
-function onVisibilityChange(callback) {
-  document.addEventListener('visibilitychange', callback);
-  return () => document.removeEventListener('visibilitychange', callback);
-}
-
-const isPageVisible = () => document.visibilityState !== 'hidden';
 
 function eventIdOf(msg) {
   return msg?.poll?.eventId ?? (msg?.messageType === 'EVENT_ACTIVITY' ? msg.referenceId : null);
@@ -68,7 +61,6 @@ export default function GroupChatPanel({
   subscribeGroup,
   liveStatus,
   onGroupRead,
-  notifications,
   planEventOpen,
   onPlanEvent,
   onClosePlanEvent,
@@ -116,7 +108,7 @@ export default function GroupChatPanel({
     return () => window.removeEventListener('storage', checkTokenOwner);
   }, [myId]);
 
-  const pageVisible = useSyncExternalStore(onVisibilityChange, isPageVisible);
+  const pageVisible = usePageVisible();
   const pageVisibleRef = useRef(pageVisible);
   pageVisibleRef.current = pageVisible;
 
@@ -148,7 +140,8 @@ export default function GroupChatPanel({
       return;
     }
     const targetGroup = groupId;
-    if (idNum > lastDeliveredRef.current && idNum > inFlightDeliveredRef.current) {
+    // Reading a message also marks it delivered, so while the chat is on screen one request is enough
+    if (!pageVisibleRef.current && idNum > lastDeliveredRef.current && idNum > inFlightDeliveredRef.current) {
       inFlightDeliveredRef.current = idNum;
       markGroupDelivered(targetGroup, idNum)
         .then((saved) => {
@@ -175,19 +168,14 @@ export default function GroupChatPanel({
     }
   }, [groupId, myId, onGroupRead]);
 
-  // Mark unread CHAT notifications & read watermark when returning to this tab.
+  // Mark the messages read when returning to this tab.
   useEffect(() => {
     if (!pageVisible || !groupId) return;
-    if (notifications?.items) {
-      for (const note of unreadChatNotificationsForGroup(notifications.items, groupId)) {
-        notifications.markRead(note);
-      }
-    }
     const latestOther = latestOtherMessageId(messagesRef.current, myId);
     if (latestOther != null) {
       reportReceiptsFor(latestOther);
     }
-  }, [pageVisible, groupId, myId, notifications?.items, notifications?.markRead, reportReceiptsFor]);
+  }, [pageVisible, groupId, myId, reportReceiptsFor]);
 
   // Hydrate live RSVP counts for event cards missing poll state.
   useEffect(() => {
@@ -351,7 +339,8 @@ export default function GroupChatPanel({
     getGroupReadReceipts(groupId)
       .then((rows) => {
         if (cancelled || !Array.isArray(rows)) return;
-        setReceipts(rows);
+        // Merged, so a live receipt that came in first isn't lost
+        setReceipts((prev) => rows.reduce(applyReceiptUpdate, prev));
         const mine = rows.find((r) => normalizeId(r?.userId) === myId);
         if (mine) {
           lastDeliveredRef.current = Math.max(lastDeliveredRef.current, Number(mine.lastDeliveredMessageId ?? 0));
@@ -421,6 +410,8 @@ export default function GroupChatPanel({
 
     return () => {
       cancelled = true;
+      // Without this, messages arriving after you leave the chat would still be marked as seen
+      chatSocket?.unsubscribeGroup();
     };
   }, [groupId, chatSocket, myId, reportReceiptsFor, refreshEventMeta]);
 
@@ -566,7 +557,7 @@ export default function GroupChatPanel({
       refreshAllPolls();
       getGroupReadReceipts(groupId)
         .then((rows) => {
-          if (Array.isArray(rows)) setReceipts(rows);
+          if (Array.isArray(rows)) setReceipts((prev) => rows.reduce(applyReceiptUpdate, prev));
         })
         .catch(() => {});
     }

@@ -2,8 +2,8 @@ name: Backend CI
 
 # Builds and tests every Spring Boot service whose folder changed, each as its own check
 # ("Backend CI / group-service"). The tests need no running database, Valkey or Eureka:
-# group-service and notification-service use an in-memory H2 database, and expense-service
-# starts a throwaway Postgres with Testcontainers (Docker is installed on GitHub's runners).
+# services that need a real Postgres start a throwaway one with Testcontainers
+# (Docker is installed on GitHub's runners), and the others use an in-memory H2 database.
 # authentication-service has its own workflow, authentication-service-ci.yml.
 
 on:

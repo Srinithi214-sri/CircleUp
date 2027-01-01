@@ -1,0 +1,15 @@
+$kind: http-request
+url: "{{baseUrl}}/api/locations/live/groups/{{groupId}}"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{raviToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      const userIds = pm.response.json().map((l) => l.userId);
+      pm.test('Includes Asha', () => pm.expect(userIds).to.include(pm.collectionVariables.get('ashaId')));
+    language: text/javascript
+order: 3000

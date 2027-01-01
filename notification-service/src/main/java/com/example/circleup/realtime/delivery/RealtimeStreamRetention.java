@@ -11,7 +11,6 @@ import org.springframework.data.redis.connection.RedisStreamCommands.XTrimOption
 import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -21,7 +20,6 @@ import org.springframework.stereotype.Component;
 // Disabled when circleup.events.enabled=false.
 
 @Component
-@EnableScheduling
 @ConditionalOnProperty(name = "circleup.events.enabled", havingValue = "true", matchIfMissing = true)
 public class RealtimeStreamRetention {
 

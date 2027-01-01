@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import Field from '../../../components/Field.jsx';
-import { createCircle, joinCircle, updateCircle } from '../api.js';
-import { CIRCLE_GONE, describeError, describeJoinError, NOT_ALLOWED } from '../errors.js';
+import { createCircle, updateCircle } from '../api.js';
+import { CIRCLE_GONE, describeError, NOT_ALLOWED } from '../errors.js';
 import { useAction } from '../hooks.js';
 import Dialog from './Dialog.jsx';
 
@@ -102,64 +102,6 @@ export function EditCircleDialog({ open, onClose, token, circle, onSaved }) {
           if (await action.run(() => updateCircle(token, circle.groupId, values))) onSaved();
         }}
       />
-    </Dialog>
-  );
-}
-
-export function JoinCircleDialog({ open, onClose, token, onJoined }) {
-  const action = useAction();
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
-
-  function close() {
-    action.clearError();
-    setError('');
-    setCode('');
-    onClose();
-  }
-
-  async function submit(event) {
-    event.preventDefault();
-    const clean = code.trim();
-    if (!clean) {
-      setError('Enter the invite code you were sent.');
-      return;
-    }
-    setError('');
-    let joined;
-    if (await action.run(async () => { joined = await joinCircle(token, clean); })) {
-      setCode('');
-      onJoined(joined);
-    }
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onClose={close}
-      title="Join with a code"
-      description="Ask the circle’s owner or an admin for its invite code. Capital letters don’t matter."
-    >
-      <form className="dialog__form" onSubmit={submit} noValidate>
-        <Field
-          id="invite-code"
-          label="Invite code"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="K7QM3XPA9R"
-          maxLength={20}
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          autoFocus
-          error={error || (action.error ? describeJoinError(action.error) : '')}
-        />
-        <div className="dialog__actions">
-          <button type="submit" className="button button--small" disabled={action.busy}>
-            {action.busy ? 'Joining…' : 'Join circle'}
-          </button>
-        </div>
-      </form>
     </Dialog>
   );
 }

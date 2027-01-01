@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate } from 'react-router';
 import { readSession } from '../../auth.js';
 import { getCircle } from '../groups/api.js';
 import Dialog from '../groups/components/Dialog.jsx';
 import { lower } from '../groups/format.js';
+import { getPreferences } from '../notifications/api.js';
 import { connectLive } from '../notifications/live.js';
 import { startRinging } from './ringtone.js';
 import '../groups/groups.css';
@@ -16,19 +17,36 @@ const RING_FOR_MS = 30_000;
 export default function IncomingCall() {
   const navigate = useNavigate();
   const [call, setCall] = useState(null); // { groupId, callerName, circleName }
-  const stop = useCallback(() => setCall(null), []);
+  const pendingRef = useRef(null);
+  const stop = useCallback(() => {
+    pendingRef.current = null;
+    setCall(null);
+  }, []);
 
   useEffect(() => {
     return connectLive({
       onStatus: () => {},
       onUpdate: ({ type, payload }) => {
         if (type === 'CALL_STARTED') {
-          setCall(payload);
-          getCircle(readSession()?.token, payload.groupId)
-            .then((circle) => setCall((c) => (c === payload ? { ...c, circleName: circle.groupName } : c)))
-            .catch(() => {}); // rings without the circle's name
+          const callGroupId = lower(payload.groupId);
+          pendingRef.current = callGroupId;
+          const token = readSession()?.token;
+          const prefsCheck = token ? getPreferences(token).catch(() => null) : Promise.resolve(null);
+          prefsCheck.then((prefs) => {
+            if (pendingRef.current !== callGroupId) return;
+            if (prefs?.disabledTypes?.includes('CALL')) return;
+            if (prefs?.mutedGroupIds?.includes(callGroupId)) return;
+            setCall(payload);
+            if (token) {
+              getCircle(token, payload.groupId)
+                .then((circle) => setCall((c) => (c === payload ? { ...c, circleName: circle.groupName } : c)))
+                .catch(() => {}); // rings without the circle's name
+            }
+          });
         } else if (type === 'CALL_ENDED' || type === 'CALL_JOINED') {
-          setCall((c) => (c && lower(c.groupId) === lower(payload.groupId) ? null : c));
+          const endedGroupId = lower(payload.groupId);
+          if (pendingRef.current === endedGroupId) pendingRef.current = null;
+          setCall((c) => (c && lower(c.groupId) === endedGroupId ? null : c));
         }
       },
     });

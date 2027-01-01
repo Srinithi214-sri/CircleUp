@@ -1,5 +1,5 @@
 $kind: collection
-description: "Basic API checks through the gateway. Run the whole collection in order: each request uses values saved by the ones before it."
+description: "API checks through the gateway. Basic: quick checks with one user. Intermediate: two users, Asha and Ravi, sharing a circle. Run everything, or one of the two folders, in order: later requests use values saved by earlier ones."
 variables:
   baseUrl: http://localhost:9080
   password: Postman123!
@@ -9,8 +9,22 @@ variables:
   groupId: ""
   eventStart: ""
   eventEnd: ""
+  ashaEmail: ""
+  ashaId: ""
+  ashaToken: ""
+  ashaRefresh: ""
+  raviEmail: ""
+  raviId: ""
+  raviToken: ""
+  raviRefresh: ""
+  oldRefresh: ""
+  cancelInviteId: ""
+  settlementKey: ""
+  settlementId: ""
+  albumId: ""
+  pinId: ""
 auth:
-  - id: 9333d6ba-b95c-49b3-8df6-a4a078ff5ef1
+  - id: 8ee05112-3dd7-4555-8815-2e85181f91d1
     type: bearer
     name: bearer auth
     credentials:

@@ -16,6 +16,11 @@ export async function markAllNotificationsRead(token) {
   await request('/notifications/read', { method: 'PATCH', token });
 }
 
+/** PATCH /notifications/groups/{groupId}/read: marks everything about one circle as read. */
+export async function markGroupNotificationsRead(token, groupId) {
+  await request(`/notifications/groups/${encodeURIComponent(groupId)}/read`, { method: 'PATCH', token });
+}
+
 /** GET /notifications/preferences: { disabledTypes: ["CHAT", ...], mutedGroupIds: [...] } */
 export async function getPreferences(token) {
   return parse(await request('/notifications/preferences', { token }));

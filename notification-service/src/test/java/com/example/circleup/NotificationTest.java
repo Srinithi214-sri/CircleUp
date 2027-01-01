@@ -2,6 +2,7 @@ package com.example.circleup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -24,6 +25,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -35,6 +37,7 @@ import com.example.circleup.grpc.NotificationSenderGrpc;
 import com.example.circleup.grpc.NotificationType;
 import com.example.circleup.grpc.PaymentCompletedRequest;
 import com.example.circleup.grpc.SendNotificationRequest;
+import com.example.circleup.service.NotificationCleanup;
 import com.example.circleup.service.NotificationService;
 import com.jayway.jsonpath.JsonPath;
 
@@ -61,6 +64,12 @@ class NotificationTest extends IntegrationTest {
 
 	@Autowired
 	private NotificationService notificationService;
+
+	@Autowired
+	private NotificationCleanup cleanup;
+
+	@Autowired
+	private JdbcTemplate jdbc;
 
 	private ManagedChannel channel;
 
@@ -163,6 +172,59 @@ class NotificationTest extends IntegrationTest {
 				.andExpect(jsonPath("$[0].read").value(true))
 				.andExpect(jsonPath("$[1].read").value(true));
 		mockMvc.perform(as(meera, get("/notifications"))).andExpect(jsonPath("$[0].read").value(false));
+	}
+
+	@Test
+	void marksOneCircleAsReadAndCountsWhatIsLeft() throws Exception {
+		String otherGroup = UUID.randomUUID().toString();
+		GROUP_SERVICE.groups.put(otherGroup, List.of(asha, ravi));
+		stub(token(asha)).sendNotification(valid().build());
+		stub(token(asha)).sendNotification(valid().build());
+		stub(token(asha)).sendNotification(valid().setGroupId(otherGroup).build());
+		expectUnread(ravi, 3);
+
+		mockMvc.perform(as(ravi, patch("/notifications/groups/" + groupId + "/read"))).andExpect(status().isNoContent());
+		expectUnread(ravi, 1);
+		expectUnread(meera, 2);
+
+		//A muted circle does not count
+		mockMvc.perform(as(ravi, put("/notifications/preferences/muted-groups/" + otherGroup)));
+		expectUnread(ravi, 0);
+	}
+
+	@Test
+	void olderNotificationsCanBeReadPageByPage() throws Exception {
+		for (int i = 1; i <= 5; i++) {
+			stub(token(asha)).sendNotification(valid().setMessage("number " + i).build());
+		}
+
+		String first = mockMvc.perform(as(ravi, get("/notifications?limit=2")))
+				.andExpect(jsonPath("$[*].message", contains("number 5", "number 4")))
+				.andReturn().getResponse().getContentAsString();
+		//One that arrives in between does not shift the next page
+		stub(token(asha)).sendNotification(valid().setMessage("number 6").build());
+		String last = JsonPath.read(first, "$[1].id");
+		mockMvc.perform(as(ravi, get("/notifications?limit=10&before=" + last)))
+				.andExpect(jsonPath("$[*].message", contains("number 3", "number 2", "number 1")));
+
+		//Someone else's notification, or too many at once
+		mockMvc.perform(as(meera, get("/notifications?before=" + last))).andExpect(status().isNotFound());
+		mockMvc.perform(as(ravi, get("/notifications?limit=51"))).andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void oldNotificationsAreDeletedAtNight() throws Exception {
+		stub(token(asha)).sendNotification(valid().setMessage("old").build());
+		jdbc.update("update notifications set created_at = now() - interval '91 days' where group_id = ?::uuid", groupId);
+		stub(token(asha)).sendNotification(valid().setMessage("new").build());
+
+		cleanup.deleteOld();
+
+		mockMvc.perform(as(ravi, get("/notifications"))).andExpect(jsonPath("$[*].message", contains("new")));
+	}
+
+	private void expectUnread(UUID user, int count) throws Exception {
+		mockMvc.perform(as(user, get("/notifications/unread-count"))).andExpect(jsonPath("$.unread").value(count));
 	}
 
 	@Test

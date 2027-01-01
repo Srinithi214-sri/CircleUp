@@ -26,6 +26,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -67,6 +68,7 @@ class WebPushTest extends IntegrationTest {
 	@DynamicPropertySource
 	static void keys(DynamicPropertyRegistry registry) {
 		registry.add("circleup.web-push.public-key", () -> publicKey(VAPID));
+		registry.add("circleup.web-push.retry-delay", () -> "50ms");
 		registry.add("circleup.web-push.private-key",
 				() -> base64(fixed(((ECPrivateKey) VAPID.getPrivate()).getS())));
 	}
@@ -95,6 +97,75 @@ class WebPushTest extends IntegrationTest {
 		webPushService.sendLater(List.of(notificationFor(ravi)));
 
 		verify(httpClient, after(1000).never()).sendAsync(any(), any());
+	}
+
+	@Test
+	void sendsHighUrgencyShortTtlPushForCalls() throws Exception {
+		pushServerAnswers(201);
+		subscribe(ravi, endpoint).andExpect(status().isNoContent());
+
+		webPushService.sendCallStartedLater(groupId, null, meera, "Meera", Set.of(ravi, meera));
+
+		ArgumentCaptor<HttpRequest> sent = ArgumentCaptor.forClass(HttpRequest.class);
+		verify(httpClient, timeout(5000)).sendAsync(sent.capture(), any());
+		assertThat(sent.getValue().uri().toString()).isEqualTo(endpoint);
+		assertThat(sent.getValue().headers().firstValue("Urgency")).hasValue("high");
+		assertThat(sent.getValue().headers().firstValue("TTL")).hasValue("45");
+		assertThat(sent.getValue().headers().firstValue("Content-Encoding")).hasValue("aes128gcm");
+		assertThat(sent.getValue().headers().firstValue("Authorization").orElseThrow()).startsWith("vapid t=");
+	}
+
+	@Test
+	void skipsCallPushWhenCallsAreDisabledOrGroupIsMuted() throws Exception {
+		subscribe(ravi, endpoint).andExpect(status().isNoContent());
+		mockMvc.perform(as(ravi, put("/notifications/preferences/disabled-types"))
+				.content("{\"disabledTypes\": [\"CALL\"]}")).andExpect(status().isOk());
+
+		webPushService.sendCallStartedLater(groupId, null, meera, "Meera", Set.of(ravi));
+		verify(httpClient, after(500).never()).sendAsync(any(), any());
+
+		mockMvc.perform(as(ravi, put("/notifications/preferences/disabled-types"))
+				.content("{\"disabledTypes\": []}")).andExpect(status().isOk());
+		mockMvc.perform(as(ravi, put("/notifications/preferences/muted-groups/" + groupId)))
+				.andExpect(status().isNoContent());
+
+		webPushService.sendCallStartedLater(groupId, null, meera, "Meera", Set.of(ravi));
+		verify(httpClient, after(500).never()).sendAsync(any(), any());
+	}
+
+	@Test
+	void sendsChatMessagesOnlyToThoseWhoWantThem() throws Exception {
+		pushServerAnswers(201);
+		subscribe(ravi, endpoint).andExpect(status().isNoContent());
+
+		webPushService.sendChatMessageLater(groupId, "Meera", "See you at 7", Set.of(ravi));
+		verify(httpClient, timeout(5000)).sendAsync(any(), any());
+
+		mockMvc.perform(as(ravi, put("/notifications/preferences/disabled-types"))
+				.content("{\"disabledTypes\": [\"CHAT\"]}")).andExpect(status().isOk());
+		webPushService.sendChatMessageLater(groupId, "Meera", "Hello?", Set.of(ravi));
+		verify(httpClient, after(500).times(1)).sendAsync(any(), any());
+	}
+
+	@Test
+	void triesAgainWhenThePushServerIsBusyButNotForever() throws Exception {
+		pushServerAnswers(503);
+		subscribe(ravi, endpoint);
+
+		webPushService.sendLater(List.of(notificationFor(ravi)));
+
+		verify(httpClient, after(1500).times(3)).sendAsync(any(), any());
+		assertThat(subscriptions.findByEndpoint(endpoint)).isPresent();
+	}
+
+	@Test
+	void doesNotRepeatARefusedPopUp() throws Exception {
+		pushServerAnswers(400);
+		subscribe(ravi, endpoint);
+
+		webPushService.sendLater(List.of(notificationFor(ravi)));
+
+		verify(httpClient, after(1000).times(1)).sendAsync(any(), any());
 	}
 
 	@Test

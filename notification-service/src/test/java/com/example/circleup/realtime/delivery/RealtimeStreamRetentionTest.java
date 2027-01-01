@@ -36,6 +36,8 @@ import org.springframework.data.redis.core.StreamOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 
+import com.example.circleup.config.SchedulingConfiguration;
+
 import tools.jackson.databind.json.JsonMapper;
 
 //RealtimeStreamRetention against a mocked Valkey: no real Valkey is touched (one may be running on this machine)
@@ -205,7 +207,7 @@ class RealtimeStreamRetentionTest {
     private ApplicationContextRunner contextRunner() {
         return new ApplicationContextRunner()
                 .withBean(StringRedisTemplate.class, () -> redis)
-                .withUserConfiguration(RealtimeStreamRetention.class);
+                .withUserConfiguration(SchedulingConfiguration.class, RealtimeStreamRetention.class);
     }
 
     private XTrimOptions capturedTrim() {

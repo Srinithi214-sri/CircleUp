@@ -36,10 +36,6 @@ public class Groups {
     @Column(length = 500)
     private String groupDescription;
 
-    //People need this code to join. Only the owner and admins can see it.
-    @Column(nullable = false, unique = true, length = 16)
-    private String inviteCode;
-
     //The rows in group_memberships that point at this group ("mappedBy" names GroupMember's field).
     //cascade: saving or deleting the group also saves or deletes its members.
     //orphanRemoval: a member taken out of this set is deleted from the table.

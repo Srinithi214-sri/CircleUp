@@ -27,7 +27,7 @@ docker compose up --build -d
 | Expense service | http://localhost:8083 (Swagger: `/swagger-ui.html`) |
 | Event service | http://localhost:8084 |
 | Eureka dashboard | http://localhost:8761 |
-| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db`, `expenses_db`, `events_db` and `notify_db` |
+| PostgreSQL | `localhost:5432`, user `circleup`, databases `users_db`, `groups_db`, `expenses_db`, `events_db`, `notify_db`, `media_db`, `chats_db` and `calls_db` |
 | Valkey (event bus) | `localhost:6379` |
 
 `docker compose down` stops everything and keeps the data. `docker compose down -v` also deletes the databases.
@@ -39,7 +39,14 @@ docker compose up -d --wait postgres
 docker compose exec postgres createdb -U circleup notify_db
 ```
 
-If you ran CircleUp before groups had roles and invite codes, the old `groups_db` tables no longer fit, so empty that database once. This deletes all groups:
+Do the same if you ran CircleUp before call history was added. Without `calls_db`, the call service keeps restarting:
+
+```bash
+docker compose up -d --wait postgres
+docker compose exec postgres createdb -U circleup calls_db
+```
+
+If you ran CircleUp before groups had roles, the old `groups_db` tables no longer fit, so empty that database once. This deletes all groups:
 
 ```bash
 docker compose stop group-service
@@ -59,7 +66,7 @@ Only members can see a group: to anyone else it gives `404`. Each member has a r
 | Role | Can |
 |---|---|
 | `MEMBER` | See the group, leave it |
-| `ADMIN` | Edit it, invite people, see and renew the invite code, remove members (not other admins) |
+| `ADMIN` | Edit it, invite people, remove members (not other admins) |
 | `OWNER` | Delete it, hand it over, change roles. Every group has exactly one owner, who cannot leave |
 
 | Request | What it does |
@@ -69,9 +76,6 @@ Only members can see a group: to anyone else it gives `404`. Each member has a r
 | `GET /groups/{id}` | One group with its members |
 | `PATCH /groups/{id}` | Change `groupName` and/or `groupDescription` |
 | `DELETE /groups/{id}` | Delete the group |
-| `GET /groups/{id}/invite` | The invite code to share |
-| `POST /groups/{id}/invite` | A new invite code; the old one stops working |
-| `POST /groups/join` | Join with `{"inviteCode": "..."}` |
 | `POST /groups/{id}/invites` | Invite one person: `{"email": "..."}` or `{"phone": "+91..."}` (see below) |
 | `GET /groups/{id}/invites` | Invites nobody has used yet |
 | `DELETE /groups/{id}/invites/{inviteId}` | Cancel an invite: its link stops working |
@@ -84,14 +88,14 @@ A group can have at most 50 members (`circleup.groups.max-members` in the group 
 
 #### Personal invites
 
-Besides the shared code, the owner and admins can invite one person at a time. Each invite is a link to `<FRONTEND_URL>/invite/<token>` that works once and lasts 7 days. Inviting the same address or number again replaces the old link. The database keeps only a SHA-256 hash of the token, so a copy of `groups_db` cannot be used to join.
+The owner and admins can invite one person at a time. Each invite is a link to `<FRONTEND_URL>/invite/<token>` that works once and lasts 7 days. Inviting the same address or number again replaces the old link. The database keeps only a SHA-256 hash of the token, so a copy of `groups_db` cannot be used to join.
 
 | Invite by | Who sends the link | Who can use it |
 |---|---|---|
 | Email | group-service emails it from your Gmail account; the inviter never sees the link | Only the account logged in with that email address |
 | Phone | The answer carries the link; the app opens the inviter's WhatsApp or Messages with it | The first person to open it |
 
-Email invites need a Gmail account in `.env`: `MAIL_USERNAME` (the address) and `MAIL_APP_PASSWORD`, a 16-letter [app password](https://myaccount.google.com/apppasswords), not your normal password (it needs 2-Step Verification turned on). Without them, email invites answer `503` and phone invites and codes still work. When a link can't be used, the error's `reason` says why: `NOT_FOUND` (`404`), `USED` or `EXPIRED` (`410`), or `WRONG_ACCOUNT` (`403`, with `sentTo`, the address it was for, partly hidden).
+Email invites need a Gmail account in `.env`: `MAIL_USERNAME` (the address) and `MAIL_APP_PASSWORD`, a 16-letter [app password](https://myaccount.google.com/apppasswords), not your normal password (it needs 2-Step Verification turned on). Without them, email invites answer `503` and phone invites still work. When a link can't be used, the error's `reason` says why: `NOT_FOUND` (`404`), `USED` or `EXPIRED` (`410`), or `WRONG_ACCOUNT` (`403`, with `sentTo`, the address it was for, partly hidden).
 
 ### Errors
 

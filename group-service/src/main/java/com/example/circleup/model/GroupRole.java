@@ -5,7 +5,7 @@ package com.example.circleup.model;
 public enum GroupRole {
     //See the group and leave it
     MEMBER,
-    //Also edit the group, see and renew the invite code, and remove members (but not other admins)
+    //Also edit the group, invite people, and remove members (but not other admins)
     ADMIN,
     //Also delete the group, hand it over and change roles. Every group has exactly one.
     OWNER;

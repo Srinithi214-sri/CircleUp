@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/groups/invites/{{inviteToken}}/accept"
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{raviToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('Circle has two members and Ravi is MEMBER', () => {
+        const body = pm.response.json();
+        pm.expect(body.memberCount).to.eql(2);
+        const ravi = body.members.find((m) => m.userId === pm.collectionVariables.get('raviId'));
+        pm.expect(ravi.role).to.eql('MEMBER');
+      });
+    language: text/javascript
+order: 7000

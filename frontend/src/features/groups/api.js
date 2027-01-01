@@ -7,7 +7,7 @@ import { request } from '../../api.js';
 const parse = (text) => (text ? JSON.parse(text) : null);
 const id = (value) => encodeURIComponent(value);
 
-/** GET /groups?page&size: the circles you belong to, as { items: [{ groupId, groupName, groupDescription, myRole, memberCount }], totalItems }. size is 1 to 50. */
+/** GET /groups?page&size: the circles you belong to, as { items: [{ groupId, groupName, groupDescription, myRole, memberCount, joinedAt }], totalItems }, newest first. size is 1 to 50. */
 export async function getMyCircles(token) {
   return parse(await request('/groups?page=0&size=50', { token }));
 }
@@ -30,21 +30,6 @@ export async function updateCircle(token, groupId, { groupName, groupDescription
 /** DELETE /groups/{id}: the owner only. */
 export async function deleteCircle(token, groupId) {
   await request(`/groups/${id(groupId)}`, { method: 'DELETE', token });
-}
-
-/** POST /groups/join: 404 when no circle has that code, 409 when you're already in it or it's full. */
-export async function joinCircle(token, inviteCode) {
-  return parse(await request('/groups/join', { method: 'POST', token, body: { inviteCode } }));
-}
-
-/** GET /groups/{id}/invite: { inviteCode }. Owner and admins only. */
-export async function getInviteCode(token, groupId) {
-  return parse(await request(`/groups/${id(groupId)}/invite`, { token }));
-}
-
-/** POST /groups/{id}/invite: a new code; the old one stops working. Owner and admins only. */
-export async function renewInviteCode(token, groupId) {
-  return parse(await request(`/groups/${id(groupId)}/invite`, { method: 'POST', token }));
 }
 
 /**

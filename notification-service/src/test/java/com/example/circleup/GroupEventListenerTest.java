@@ -4,31 +4,42 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.Record;
+import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.connection.stream.StreamRecords;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import com.example.circleup.events.GroupChangeNotifier;
+import com.example.circleup.events.GroupEventHandler;
 import com.example.circleup.events.GroupEventListener;
 import com.example.circleup.model.Notification;
+import com.example.circleup.push.WebPushService;
+import com.example.circleup.repository.HandledEvents;
 import com.example.circleup.repository.NotificationRepository;
 import com.example.circleup.service.NotificationService;
 
 //Hands the listener messages directly, as Valkey would, with a fake Valkey connection
 class GroupEventListenerTest extends IntegrationTest {
+
+	private static final AtomicLong NEXT = new AtomicLong();
 
 	@Autowired
 	private NotificationRepository notificationRepository;
@@ -37,7 +48,10 @@ class GroupEventListenerTest extends IntegrationTest {
 	private NotificationService notificationService;
 
 	@Autowired
-	private GroupChangeNotifier groupChangeNotifier;
+	private GroupEventHandler handler;
+
+	@Autowired
+	private HandledEvents handledEvents;
 
 	@Test
 	void deletesTheNotificationsOfADeletedGroup() {
@@ -47,7 +61,7 @@ class GroupEventListenerTest extends IntegrationTest {
 		save(deletedGroup);
 		save(otherGroup);
 		StringRedisTemplate redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
-		GroupEventListener listener = new GroupEventListener(notificationService, groupChangeNotifier, redis);
+		GroupEventListener listener = new GroupEventListener(handler, redis);
 
 		listener.onMessage(event(Map.of("type", "GROUP_DELETED", "groupId", deletedGroup.toString())));
 		//Events from before group-service told who the members are, and broken messages, are skipped
@@ -89,13 +103,78 @@ class GroupEventListenerTest extends IntegrationTest {
 		assertThat(after(asha, "Asha", everyone, Map.of("type", "CALL_STARTED"))).isEmpty();
 	}
 
+	@Test
+	void dispatchesCallStartedToWebPushWithoutSavingABellNotification() {
+		UUID groupId = UUID.randomUUID();
+		UUID asha = UUID.randomUUID();
+		UUID ravi = UUID.randomUUID();
+		UUID meera = UUID.randomUUID();
+		UUID callId = UUID.randomUUID();
+		WebPushService webPush = mock(WebPushService.class);
+		GroupChangeNotifier notifier = new GroupChangeNotifier(notificationService, webPush);
+		StringRedisTemplate redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
+
+		new GroupEventListener(new GroupEventHandler(notificationService, notifier, handledEvents), redis).onMessage(event(Map.of(
+				"type", "CALL_STARTED",
+				"groupId", groupId.toString(),
+				"userId", asha.toString(),
+				"name", "Asha",
+				"callId", callId.toString(),
+				"members", ravi + "," + meera)));
+
+		verify(webPush).sendCallStartedLater(groupId, callId.toString(), asha, "Asha", Set.of(ravi, meera));
+		assertThat(countFor(groupId)).isZero();
+	}
+
+	@Test
+	void theSameEventTwiceNotifiesOnce() {
+		UUID groupId = UUID.randomUUID();
+		UUID ravi = UUID.randomUUID();
+		Map<String, String> fields = Map.of("type", "MEMBER_ADDED", "messageId", UUID.randomUUID().toString(),
+				"groupId", groupId.toString(), "groupName", "Trip", "members", ravi + "," + UUID.randomUUID(),
+				"actorId", ravi.toString(), "actorName", "Ravi", "userId", ravi.toString(), "name", "Ravi");
+		GroupEventListener listener = new GroupEventListener(handler, mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS));
+
+		listener.onMessage(event(fields));
+		listener.onMessage(event(fields));
+
+		assertThat(countFor(groupId)).isEqualTo(1);
+		verify(realtimeEvents, times(1)).publishToUser(any(), any(), any());
+	}
+
+	@Test
+	void doesNotRingForACallThatStartedLongAgo() {
+		WebPushService webPush = mock(WebPushService.class);
+		GroupEventHandler handler = new GroupEventHandler(notificationService,
+				new GroupChangeNotifier(notificationService, webPush), handledEvents);
+		MapRecord<String, String, String> old = event(Map.of("type", "CALL_STARTED",
+				"groupId", UUID.randomUUID().toString(), "userId", UUID.randomUUID().toString(), "name", "Asha",
+				"members", UUID.randomUUID().toString()))
+				.withId(RecordId.of(Instant.now().minusSeconds(60).toEpochMilli(), 0));
+
+		new GroupEventListener(handler, mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS)).onMessage(old);
+
+		verifyNoInteractions(webPush);
+	}
+
+	@Test
+	void anEventThatFailedIsNotMarkedAsHandled() {
+		GroupEventHandler failing = mock(GroupEventHandler.class);
+		doThrow(new DataAccessResourceFailureException("database down")).when(failing).handle(any(), any(), any());
+		StringRedisTemplate redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
+
+		new GroupEventListener(failing, redis).onMessage(event(Map.of("type", "MEMBER_ADDED")));
+
+		verifyNoInteractions(redis);
+	}
+
 	//What each person is told about one event, in a group of its own
 	private Map<UUID, String> after(UUID actor, String actorName, String members, Map<String, String> event) {
 		UUID groupId = UUID.randomUUID();
 		Map<String, String> fields = new HashMap<>(event);
 		fields.putAll(Map.of("groupId", groupId.toString(), "groupName", "Trip", "members", members,
 				"actorId", actor.toString(), "actorName", actorName));
-		new GroupEventListener(notificationService, groupChangeNotifier, mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS))
+		new GroupEventListener(handler, mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS))
 				.onMessage(event(fields));
 		return notificationRepository.findAll().stream().filter(n -> n.getGroupId().equals(groupId))
 				.collect(Collectors.toMap(Notification::getRecipientId, Notification::getMessage));
@@ -117,6 +196,7 @@ class GroupEventListenerTest extends IntegrationTest {
 	}
 
 	private static MapRecord<String, String, String> event(Map<String, String> fields) {
-		return StreamRecords.string(fields).withStreamKey(GroupEventListener.STREAM);
+		return StreamRecords.string(fields).withStreamKey(GroupEventListener.STREAM)
+				.withId(RecordId.of(Instant.now().toEpochMilli(), NEXT.incrementAndGet()));
 	}
 }

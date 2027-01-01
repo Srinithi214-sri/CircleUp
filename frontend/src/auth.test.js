@@ -209,8 +209,8 @@ describe('frontend authentication & token handling', () => {
 
   it('preserves remembered destination and defaults to /dashboard', () => {
     assert.equal(takeDestination(), '/dashboard');
-    sessionStorage.setItem('circleup.afterLogin', '/join/ABC123');
-    assert.equal(takeDestination(), '/join/ABC123');
+    sessionStorage.setItem('circleup.afterLogin', '/invite/token-123');
+    assert.equal(takeDestination(), '/invite/token-123');
     assert.equal(takeDestination(), '/dashboard');
   });
 });

@@ -33,7 +33,7 @@ const RSVP_OPTIONS = [
 const DELIVERY_TITLES = {
   sending: 'Sending…',
   saved: 'Sent to server',
-  delivered: 'Delivered',
+  delivered: 'Delivered to everyone',
   read: 'Read by everyone',
 };
 
@@ -53,7 +53,7 @@ function DeliveryTick({ status }) {
       </svg>
     );
   }
-  // delivered (muted grey double tick) & read (pure white double tick)
+  // delivered (grey double tick) & read (blue double tick)
   return (
     <svg className="chat-tick" viewBox="0 0 21 16" width="18" height="15" aria-hidden="true">
       <path d="M1.5 8.5l3 3 6.5-7" fill="none" stroke="currentColor" strokeWidth={status === 'read' ? '2.1' : '1.9'} strokeLinecap="round" strokeLinejoin="round" />

@@ -11,19 +11,6 @@ export function describeError(error, messages = {}) {
   return error.message || 'Something went wrong. Try again.';
 }
 
-/** Joining answers 409 for two different reasons; the detail says which. */
-export function describeJoinError(error) {
-  if (error?.status === 409) {
-    return /full/i.test(error.message)
-      ? 'That circle is full (50 members). Ask its owner to make room.'
-      : 'You’re already in that circle.';
-  }
-  return describeError(error, {
-    400: 'Enter the invite code you were sent, such as K7QM3XPA9R.',
-    404: 'No circle has that invite code. Check it, or ask for a new one: an old code stops working once it’s renewed.',
-  });
-}
-
 /**
  * Opening a personal invite link. group-service says why in "reason"; for WRONG_ACCOUNT it also gives
  * "sentTo", the address the invite was for, partly hidden (pr***@gmail.com).

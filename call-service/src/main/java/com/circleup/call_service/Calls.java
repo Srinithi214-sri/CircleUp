@@ -64,12 +64,12 @@ public class Calls {
             return;
         }
 
-        events.toCircle(groupId, "CALL_STARTED", userId, name);
         try {
             call.others = groups.members(groupId, bearerToken).stream().filter(id -> !id.equals(userId)).toList();
         } catch (RuntimeException e) {
             log.warn("Nobody was rung for the call in circle {}: could not get its members", groupId, e);
         }
+        events.toCircle(groupId, "CALL_STARTED", userId, name, call.others);
         for (UUID other : call.others) {
             events.toUser(other, "CALL_STARTED", Map.of("groupId", groupId.toString(), "callerName", name));
         }

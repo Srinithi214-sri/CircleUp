@@ -9,7 +9,7 @@ import Dialog from './Dialog.jsx';
 
 // Who may do what — strictly mirrors group-service authorization (server enforces 403/409):
 //   owner   promote/demote admins, hand over ownership, remove members or admins, edit/delete circle; cannot leave
-//   admin   edit the circle, renew invite code, remove normal members (not admins or owner)
+//   admin   edit the circle, invite people, remove normal members (not admins or owner)
 //   member  leave
 function actionsFor(myRole, member, isMe) {
   if (isMe) return myRole === 'OWNER' ? [] : ['leave'];
@@ -83,7 +83,7 @@ export default function MembersPanel({ open, onClose, token, circle, myId, myRol
     },
     leave: {
       title: `Leave ${circle.groupName}?`,
-      body: <p>You’ll stop seeing this circle. To come back, you’ll need its invite code again.</p>,
+      body: <p>You’ll stop seeing this circle. To come back, you’ll need a new invite.</p>,
       label: 'Leave Circle',
       busy: 'Leaving…',
       danger: true,

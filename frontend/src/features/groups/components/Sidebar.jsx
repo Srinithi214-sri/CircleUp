@@ -9,7 +9,7 @@ import {
 import { lower, memberCount, ROLE_LABELS } from '../format.js';
 import Avatar from './Avatar.jsx';
 import CircleRing from './CircleRing.jsx';
-import { BellIcon, ChatIcon, InviteIcon, LinkIcon, LogOutIcon, PhoneIcon, PlusIcon, SearchIcon } from './Icons.jsx';
+import { BellIcon, ChatIcon, InviteIcon, LogOutIcon, PhoneIcon, PlusIcon, SearchIcon } from './Icons.jsx';
 
 // The blue column on the left (concept A): who you are, your circles, and the quick actions.
 export default function Sidebar({
@@ -20,7 +20,6 @@ export default function Sidebar({
   selectedId,
   summaries = {},
   onCreate,
-  onJoin,
   onInvite,
   onLogOut,
   unread = 0,
@@ -78,9 +77,6 @@ export default function Sidebar({
           <button type="button" className="side__round" aria-label="Create a circle" title="Create a circle" onClick={onCreate}>
             <PlusIcon />
           </button>
-          <button type="button" className="side__round" aria-label="Join with a code" title="Join with a code" onClick={onJoin}>
-            <LinkIcon />
-          </button>
         </div>
       </div>
 
@@ -130,7 +126,7 @@ export default function Sidebar({
         ) : !circles ? (
           <p className="side__note" role="status">Loading your circles…</p>
         ) : items.length === 0 ? (
-          <p className="side__note">No circles yet. Create one, or join with a code someone sent you.</p>
+          <p className="side__note">No circles yet. Create one, or open an invite link someone sent you.</p>
         ) : filter === 'unread' && unreadGroupCount === 0 ? (
           <p className="side__note" role="status">All caught up — no unread chats.</p>
         ) : shown.length === 0 ? (

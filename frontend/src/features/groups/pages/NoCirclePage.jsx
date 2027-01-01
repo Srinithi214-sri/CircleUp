@@ -6,7 +6,7 @@ import { useWideScreen } from '../hooks.js';
 // /dashboard: no circle picked yet. On a wide screen the first circle opens by itself, so the page is
 // never empty when there's something to show. On a phone the sidebar's list *is* this page.
 export default function NoCirclePage() {
-  const { session, circles, openCreate, openJoin } = useOutletContext();
+  const { session, circles, openCreate } = useOutletContext();
   const wide = useWideScreen();
   const first = circles?.items?.[0];
 
@@ -24,9 +24,6 @@ export default function NoCirclePage() {
           </p>
           <div className="welcome__actions">
             <button type="button" className="button button--small" onClick={openCreate}>Create a circle</button>
-            <button type="button" className="pill-button pill-button--outline pill-button--large" onClick={openJoin}>
-              Join with a code
-            </button>
           </div>
         </div>
       )}

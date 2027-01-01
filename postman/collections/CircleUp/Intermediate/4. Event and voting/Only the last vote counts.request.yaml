@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/events/{{eventId}}/rsvps"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{ashaToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('Asha is yes, Ravi is only maybe', () => {
+        const { yes, maybe } = pm.response.json().data;
+        // Whoever creates an event is counted as a yes
+        pm.expect(yes.map((r) => r.userId)).to.eql([pm.collectionVariables.get('ashaId')]);
+        pm.expect(maybe.map((r) => r.userId)).to.eql([pm.collectionVariables.get('raviId')]);
+      });
+    language: text/javascript
+order: 5000
