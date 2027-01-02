@@ -105,6 +105,12 @@ services:
         condition: service_started
       valkey:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
     networks:
       - circleup-network
     restart: unless-stopped

@@ -153,15 +153,15 @@ class GroupApiTest extends IntegrationTest {
 		mockMvc.perform(as(owner, delete("/groups/" + id + "/members/" + owner)))
 				.andExpect(status().isConflict());
 		//Joining is told to the other services; the refused removal is not
-		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+		verify(sentEvents()).publish(eq(GroupEventPublisher.STREAM),
 				argThat(event -> "MEMBER_ADDED".equals(event.get("type")) && member.toString().equals(event.get("userId"))));
-		verifyNoMoreInteractions(eventBus);
+		verifyNoMoreInteractions(sentEvents());
 
 		mockMvc.perform(as(member, delete("/groups/" + id + "/members/" + member)))
 				.andExpect(status().isNoContent());
 		mockMvc.perform(as(member, get("/groups/" + id))).andExpect(status().isNotFound());
 		//The other services are told, so the member's open pages can drop the group
-		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+		verify(sentEvents()).publish(eq(GroupEventPublisher.STREAM),
 				argThat(event -> "MEMBER_REMOVED".equals(event.get("type")) && id.equals(event.get("groupId"))
 						&& member.toString().equals(event.get("userId")) && event.get("removedBy").isEmpty()));
 		mockMvc.perform(as(member, delete("/groups/" + id + "/members/" + member)))
@@ -182,7 +182,7 @@ class GroupApiTest extends IntegrationTest {
 				.andExpect(status().isForbidden());
 		mockMvc.perform(as(admin, delete("/groups/" + id + "/members/" + other)))
 				.andExpect(status().isNoContent());
-		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+		verify(sentEvents()).publish(eq(GroupEventPublisher.STREAM),
 				argThat(event -> "MEMBER_REMOVED".equals(event.get("type")) && id.equals(event.get("groupId"))
 						&& other.toString().equals(event.get("userId")) && !event.get("removedBy").isEmpty()));
 		mockMvc.perform(as(admin, delete("/groups/" + id + "/members/" + owner)))
@@ -217,12 +217,12 @@ class GroupApiTest extends IntegrationTest {
 				.andExpect(jsonPath(roleOf(owner)).value(contains("MEMBER")));
 
 		mockMvc.perform(as(owner, delete("/groups/" + id))).andExpect(status().isForbidden());
-		verify(eventBus, never()).publish(any(), argThat(event -> "GROUP_DELETED".equals(event.get("type"))));
+		verify(sentEvents(), never()).publish(any(), argThat(event -> "GROUP_DELETED".equals(event.get("type"))));
 
 		mockMvc.perform(as(member, delete("/groups/" + id))).andExpect(status().isNoContent());
 		mockMvc.perform(as(member, get("/groups/" + id))).andExpect(status().isNotFound());
 		//The other services are told
-		verify(eventBus).publish(eq(GroupEventPublisher.STREAM), 
+		verify(sentEvents()).publish(eq(GroupEventPublisher.STREAM), 
 				argThat(event -> "GROUP_DELETED".equals(event.get("type")) && id.equals(event.get("groupId"))
 						&& "Hikers".equals(event.get("groupName")) && member.toString().equals(event.get("actorId"))
 						&& Set.of(event.get("members").split(",")).equals(Set.of(owner.toString(), member.toString()))));
@@ -232,18 +232,18 @@ class GroupApiTest extends IntegrationTest {
 	void tellsTheOtherServicesAboutNamesAndRoles() throws Exception {
 		String id = createGroup("Hikers");
 		join(member, id).andExpect(status().isOk());
-		clearInvocations(eventBus);
+		clearInvocations(sentEvents());
 
 		//Not changes: the same name, only a description, and the role they already have
 		for (String body : List.of("{\"groupName\":\" Hikers \"}", "{\"groupDescription\":\"Hills\"}")) {
 			mockMvc.perform(as(owner, patch("/groups/" + id)).contentType(JSON).content(body)).andExpect(status().isOk());
 		}
 		changeRole(owner, id, member, "MEMBER").andExpect(status().isOk());
-		verifyNoInteractions(eventBus);
+		verifyNoInteractions(sentEvents());
 
 		mockMvc.perform(as(owner, patch("/groups/" + id)).contentType(JSON).content("{\"groupName\":\"Climbers\"}"))
 				.andExpect(status().isOk());
-		verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+		verify(sentEvents()).publish(eq(GroupEventPublisher.STREAM),
 				argThat(event -> "GROUP_RENAMED".equals(event.get("type")) && "Hikers".equals(event.get("oldName"))
 						&& "Climbers".equals(event.get("groupName")) && nameOf(owner).equals(event.get("actorName"))));
 
@@ -251,7 +251,7 @@ class GroupApiTest extends IntegrationTest {
 		mockMvc.perform(as(owner, patch("/groups/" + id + "/owner")).contentType(JSON)
 				.content("{\"newOwnerId\":\"" + member + "\"}")).andExpect(status().isOk());
 		for (String role : List.of("ADMIN", "OWNER")) {
-			verify(eventBus).publish(eq(GroupEventPublisher.STREAM),
+			verify(sentEvents()).publish(eq(GroupEventPublisher.STREAM),
 					argThat(event -> "ROLE_CHANGED".equals(event.get("type")) && role.equals(event.get("role"))
 							&& member.toString().equals(event.get("userId"))
 							&& owner.toString().equals(event.get("actorId"))));

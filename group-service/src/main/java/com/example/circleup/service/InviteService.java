@@ -58,6 +58,7 @@ public class InviteService {
     private final GroupRepository groupRepository;
     private final GroupInviteRepository inviteRepository;
     private final InviteMailer mailer;
+    private final InviteEmailLimit emailLimit;
     private final TransactionTemplate transaction;
     private final ApplicationEventPublisher events;
     private final String frontendUrl;
@@ -67,6 +68,7 @@ public class InviteService {
                          GroupRepository groupRepository,
                          GroupInviteRepository inviteRepository,
                          InviteMailer mailer,
+                         InviteEmailLimit emailLimit,
                          PlatformTransactionManager transactionManager,
                          ApplicationEventPublisher events,
                          @Value("${circleup.invites.frontend-url}") String frontendUrl,
@@ -75,6 +77,7 @@ public class InviteService {
         this.groupRepository = groupRepository;
         this.inviteRepository = inviteRepository;
         this.mailer = mailer;
+        this.emailLimit = emailLimit;
         this.transaction = new TransactionTemplate(transactionManager);
         this.events = events;
         this.frontendUrl = frontendUrl.replaceAll("/+$", "");
@@ -83,7 +86,8 @@ public class InviteService {
 
     //Creates an invite and, for an email, sends it. Inviting the same person again replaces their unused invite.
     //Not @Transactional: the invite is saved first (its own transaction), then the email is sent with no
-    //database connection held while Gmail answers. If sending fails, the invite is deleted again.
+    //database connection held while Gmail answers. If sending fails, the invite is deleted again; an older
+    //invite is only replaced once the new one has been sent, so its link keeps working until then.
     public InviteResponse invite(UUID groupId, UUID requesterId, String requesterName, CreateInviteRequest request) {
         boolean byEmail = hasText(request.getEmail());
         boolean byPhone = hasText(request.getPhone());
@@ -102,14 +106,19 @@ public class InviteService {
         Instant now = Instant.now();
 
         Saved saved = transaction.execute(status -> {
-            Groups group = groupService.findGroupForRole(groupId, requesterId, GroupRole.ADMIN, "invite people");
-            inviteRepository.deleteByGroupGroupIdAndChannelAndRecipientAndAcceptedAtIsNull(groupId, channel, recipient);
-            if (inviteRepository.countByGroupGroupIdAndAcceptedAtIsNull(groupId) >= maxMembers) {
+            Groups group = groupService.findGroupForChange(groupId, requesterId, GroupRole.ADMIN, "invite people");
+            if (inviteRepository.countOpenInvitesOfOthers(groupId, channel, recipient) >= maxMembers) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This circle already has " + maxMembers
                         + " open invites. Cancel some before sending more.");
             }
-            GroupInvite invite = inviteRepository.save(new GroupInvite(group, channel, recipient, hash(token),
+            if (byEmail) {
+                emailLimit.countOne(requesterId, recipient);
+            }
+            GroupInvite invite = inviteRepository.saveAndFlush(new GroupInvite(group, channel, recipient, hash(token),
                     requesterId, inviterName, now, now.plus(LIFETIME)));
+            if (byPhone) {
+                deleteOlderInvites(groupId, invite);
+            }
             return new Saved(invite, group.getGroupName());
         });
 
@@ -122,7 +131,13 @@ public class InviteService {
             transaction.executeWithoutResult(status -> inviteRepository.deleteById(saved.invite().getInviteId()));
             throw InviteNotSentException.emailFailed(recipient);
         }
+        transaction.executeWithoutResult(status -> deleteOlderInvites(groupId, saved.invite()));
         return InviteResponse.from(saved.invite(), now, null);
+    }
+
+    private void deleteOlderInvites(UUID groupId, GroupInvite newest) {
+        inviteRepository.deleteOlderInvites(groupId, newest.getChannel(), newest.getRecipient(),
+                newest.getInviteId(), newest.getCreatedAt());
     }
 
     //The group's unused invites, newest first, with expired ones marked
@@ -138,7 +153,7 @@ public class InviteService {
     //Cancelling deletes the invite, so its link stops working straight away
     @Transactional
     public void cancel(UUID groupId, UUID requesterId, UUID inviteId) {
-        groupService.findGroupForRole(groupId, requesterId, GroupRole.ADMIN, "cancel invites");
+        groupService.findGroupForChange(groupId, requesterId, GroupRole.ADMIN, "cancel invites");
         GroupInvite invite = inviteRepository.findByInviteIdAndGroupGroupId(inviteId, groupId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invite not found: " + inviteId));
         inviteRepository.delete(invite);
@@ -151,11 +166,13 @@ public class InviteService {
         if (token == null || !TOKEN.matcher(token).matches()) {
             throw InviteLinkException.notFound();
         }
-        //Locks the invite before looking at whether it is used, so one link never lets two people in
-        GroupInvite invite = inviteRepository.findByTokenHash(hash(token)).orElseThrow(InviteLinkException::notFound);
-        //Locks the group's row: two people using their invites at once cannot both take the last place
-        Groups group = groupRepository.findByIdForUpdate(invite.getGroup().getGroupId())
+        //Locks the group's row before reading the invite. So one link never lets two people in, two people cannot
+        //both take the last place, and a link that is being cancelled right now does not work any more.
+        String tokenHash = hash(token);
+        Groups group = inviteRepository.findGroupIdByTokenHash(tokenHash)
+                .flatMap(groupRepository::findByIdForUpdate)
                 .orElseThrow(InviteLinkException::notFound);
+        GroupInvite invite = inviteRepository.findByTokenHash(tokenHash).orElseThrow(InviteLinkException::notFound);
         Instant now = Instant.now();
 
         if (invite.isAccepted()) {

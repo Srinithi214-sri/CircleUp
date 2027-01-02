@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -37,6 +38,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 
+import com.example.circleup.service.InviteCleanup;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.mail.Message;
@@ -62,8 +64,13 @@ class InviteApiTest extends IntegrationTest {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+	@Autowired
+	private InviteCleanup inviteCleanup;
+
 	@BeforeEach
 	void fakeMail() {
+		//The email limits count across tests, because they share one database
+		jdbc.update("delete from invite_emails");
 		when(mailSender.createMimeMessage()).thenAnswer(invocation -> new MimeMessage((Session) null));
 	}
 
@@ -228,6 +235,70 @@ class InviteApiTest extends IntegrationTest {
 		accept(token(priya), second).andExpect(status().isOk());
 	}
 
+	@Test
+	void anOldEmailInviteKeepsWorkingWhenItsReplacementCannotBeSent() throws Exception {
+		String groupId = createGroup("Hikers");
+		invite(owner, groupId, "{\"email\":\"asha@example.com\"}").andExpect(status().isCreated());
+		String first = tokenIn(textOf(sentEmail()));
+
+		doThrow(new MailSendException("Gmail said no")).when(mailSender).send(any(MimeMessage.class));
+		invite(owner, groupId, "{\"email\":\"asha@example.com\"}").andExpect(status().isBadGateway());
+
+		accept(tokenWithEmail(priya, "asha@example.com"), first).andExpect(status().isOk());
+	}
+
+	@Test
+	void aRemovedOrDemotedAdminsLinksStopWorking() throws Exception {
+		String groupId = createGroup("Hikers");
+		for (boolean removed : new boolean[] {true, false}) {
+			UUID admin = UUID.randomUUID();
+			join(admin, groupId);
+			setRole(admin, groupId, "ADMIN");
+			String token = tokenIn(JsonPath.read(invite(admin, groupId, "{\"phone\":\"+919876500000\"}")
+					.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.link"));
+
+			if (removed) {
+				mockMvc.perform(as(owner, delete("/groups/" + groupId + "/members/" + admin)))
+						.andExpect(status().isNoContent());
+			} else {
+				setRole(admin, groupId, "MEMBER");
+			}
+			accept(token(admin), token).andExpect(status().isNotFound());
+		}
+	}
+
+	// ---------- limits and cleaning up ----------
+
+	@Test
+	void invitingAndCancellingOverAndOverCannotSendEndlessEmails() throws Exception {
+		//application-test.properties allows 2 emails a day to one address, and 3 a day from one person
+		String groupId = createGroup("Hikers");
+		for (int i = 0; i < 2; i++) {
+			String id = JsonPath.read(invite(owner, groupId, "{\"email\":\"ravi@example.com\"}")
+					.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.inviteId");
+			mockMvc.perform(as(owner, delete("/groups/" + groupId + "/invites/" + id))).andExpect(status().isNoContent());
+		}
+		invite(owner, groupId, "{\"email\":\"ravi@example.com\"}").andExpect(status().isTooManyRequests());
+		invite(owner, groupId, "{\"email\":\"mira@example.com\"}").andExpect(status().isCreated());
+		invite(owner, groupId, "{\"email\":\"dev@example.com\"}").andExpect(status().isTooManyRequests());
+		//Phone invites send no email, so they still work
+		invite(owner, groupId, "{\"phone\":\"+919876543210\"}").andExpect(status().isCreated());
+	}
+
+	@Test
+	void oldInvitesAreDeletedAndCurrentOnesKept() throws Exception {
+		String groupId = createGroup("Hikers");
+		invite(owner, groupId, "{\"phone\":\"+919876543210\"}").andExpect(status().isCreated());
+		jdbc.update("update group_invites set expires_at = ? where group_id = ?::uuid",
+				Timestamp.from(Instant.now().minusSeconds(31 * 24 * 3600)), groupId);
+		invite(owner, groupId, "{\"phone\":\"+919876543211\"}").andExpect(status().isCreated());
+
+		inviteCleanup.deleteOld();
+
+		mockMvc.perform(as(owner, get("/groups/" + groupId + "/invites")))
+				.andExpect(jsonPath("$[*].recipient", contains("+919876543211")));
+	}
+
 	// ---------- links that cannot be used ----------
 
 	@Test
@@ -313,6 +384,11 @@ class InviteApiTest extends IntegrationTest {
 						.content("{\"groupName\":\"" + name + "\"}"))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString(), "$.groupId");
+	}
+
+	private void setRole(UUID user, String groupId, String role) throws Exception {
+		mockMvc.perform(as(owner, patch("/groups/" + groupId + "/members/" + user)).contentType(JSON)
+				.content("{\"role\":\"" + role + "\"}")).andExpect(status().isOk());
 	}
 
 	private void join(UUID user, String groupId) throws Exception {
