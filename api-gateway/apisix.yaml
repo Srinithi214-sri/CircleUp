@@ -233,4 +233,15 @@ routes:
       nodes:
         "call-service:8088": 1
 
+  # LiveKit tells call-service here who enters and leaves a call. LiveKit has no login token, so no "logged-in":
+  # call-service checks LiveKit's own signature on every message.
+  - id: call-service-livekit-webhook
+    uri: /calls/livekit/webhook
+    methods: [POST]
+    priority: 30
+    upstream:
+      type: roundrobin
+      nodes:
+        "call-service:8088": 1
+
 #END

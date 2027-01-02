@@ -147,7 +147,7 @@ export default function CallHistoryPage() {
     if (callId) navigate(`/calls/${callId}`);
   }, [navigate]);
 
-  const callLabel = (call) => call.eventTitle || groupNames.get(lower(call.groupId)) || 'Event call';
+  const callLabel = (call) => call.eventTitle || groupNames.get(lower(call.groupId)) || 'Call';
 
   const renderRow = (call, isOngoing) => {
     const selected = lower(selectedCallId) === lower(call.callId);
@@ -226,7 +226,7 @@ export default function CallHistoryPage() {
         {loading ? (
           <div className="calls-state" role="status">
             <p className="calls-state__title">Loading calls…</p>
-            <p>Fetching your ongoing and recent event calls.</p>
+            <p>Fetching your ongoing and recent calls.</p>
           </div>
         ) : error ? (
           <div className="calls-state" role="alert">
@@ -243,7 +243,7 @@ export default function CallHistoryPage() {
             <p>
               {query.trim()
                 ? 'Try searching by event title, circle name, or host.'
-                : 'Event calls you host or are invited to will appear here.'}
+                : 'Calls you start or are invited to will appear here.'}
             </p>
           </div>
         ) : (

@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
-// Asks LiveKit who is in a room.
+// Asks LiveKit who is in a room, and takes people out of it.
 @Component
 public class LiveKitRooms {
 
@@ -34,20 +34,11 @@ public class LiveKitRooms {
         this.http = RestClient.builder().requestFactory(timeouts).build();
     }
 
-    public Set<String> peopleIn(UUID groupId) {
-        return peopleInRoom(LiveKitTokens.room(groupId));
-    }
-
-    public Set<String> peopleInRoom(String roomName) {
-        String url = tokens.url().replaceFirst("^ws", "http").replaceAll("/+$", "")
-                + "/twirp/livekit.RoomService/ListParticipants";
+    /** The user ids of the people in the room. An empty set when there is no such room (any more). */
+    public Set<String> peopleIn(String roomName) {
         try {
-            ListParticipantsReply reply = http.post().uri(url)
-                    .headers(headers -> headers.setBearerAuth(tokens.createForServerRoom(roomName)))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("room", roomName))
-                    .retrieve()
-                    .body(ListParticipantsReply.class);
+            ListParticipantsReply reply = call("ListParticipants", tokens.createForServerRoom(roomName),
+                    Map.of("room", roomName)).body(ListParticipantsReply.class);
             if (reply == null || reply.participants() == null) {
                 return Set.of();
             }
@@ -58,5 +49,34 @@ public class LiveKitRooms {
         } catch (HttpClientErrorException.NotFound e) {
             return Set.of();
         }
+    }
+
+    /** Disconnects one person. Fine if they are not there. */
+    public void remove(String roomName, UUID userId) {
+        try {
+            call("RemoveParticipant", tokens.createForServerRoom(roomName),
+                    Map.of("room", roomName, "identity", userId.toString())).toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound e) {
+            // Already gone
+        }
+    }
+
+    /** Disconnects everyone and deletes the room. Fine if it does not exist. */
+    public void close(String roomName) {
+        try {
+            call("DeleteRoom", tokens.createForClosingRooms(), Map.of("room", roomName)).toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound e) {
+            // Already gone
+        }
+    }
+
+    private RestClient.ResponseSpec call(String method, String token, Map<String, String> body) {
+        String url = tokens.url().replaceFirst("^ws", "http").replaceAll("/+$", "")
+                + "/twirp/livekit.RoomService/" + method;
+        return http.post().uri(url)
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve();
     }
 }

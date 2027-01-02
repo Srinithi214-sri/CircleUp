@@ -10,30 +10,31 @@ import { useLoad } from '../groups/hooks.js';
 import { endCallById, joinCallById, leaveCallById } from './api.js';
 import '../groups/groups.css';
 
-// Supports both legacy circle calls (/groups/:groupId/call) and event calls (/calls/:callId).
+// /groups/:groupId/call starts or joins the circle's own call. /calls/:callId joins any call that is going on.
 export default function CallPage() {
   const { groupId, callId } = useParams();
   const navigate = useNavigate();
   const session = readSession();
-  const isEventCall = Boolean(callId);
+  const byId = Boolean(callId);
   const endingRef = useRef(false);
   const [connectError, setConnectError] = useState(null);
   const [ending, setEnding] = useState(false);
 
   const join = useCallback(async () => {
-    if (isEventCall) {
+    if (byId) {
       return joinCallById(callId);
     }
     return JSON.parse(await request(`/calls/${encodeURIComponent(groupId)}/join`, {
       method: 'POST',
       token: session?.token,
     }));
-  }, [isEventCall, callId, groupId, session?.token]);
+  }, [byId, callId, groupId, session?.token]);
 
   const { data: call, error: joinError } = useLoad(join);
   const error = joinError ?? connectError;
   const backTarget = call?.groupId ? `/groups/${call.groupId}` : groupId ? `/groups/${groupId}` : '/dashboard';
-  const isHost = Boolean(isEventCall && call?.hostUserId && session?.userId
+  // Only an event's call has a host who can end it for everyone
+  const isHost = Boolean(call?.eventId && call?.hostUserId && session?.userId
     && lower(call.hostUserId) === lower(session.userId));
 
   function handleError(err) {
@@ -43,14 +44,14 @@ export default function CallPage() {
   }
 
   async function handleDisconnected() {
-    if (isEventCall && !endingRef.current) {
-      await leaveCallById(callId).catch(() => {});
+    if (call?.callId && !endingRef.current) {
+      await leaveCallById(call.callId).catch(() => {});
     }
     navigate(backTarget, { replace: true });
   }
 
   async function handleEndForAll() {
-    if (!isEventCall || ending) return;
+    if (!isHost || ending) return;
     endingRef.current = true;
     setEnding(true);
     try {

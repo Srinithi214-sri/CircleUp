@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.io.Resource;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -36,6 +37,19 @@ public class SecurityConfig {
     /** Claim that authentication-service puts the user's UUID in. */
     public static final String USER_ID_CLAIM = "userId";
 
+    // LiveKit's webhook has no user. Its Authorization header is not a login token either: the controller checks it.
+    // A chain of its own, because the one below would refuse that header.
+    @Bean
+    @Order(1)
+    public SecurityFilterChain webhookFilterChain(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher(LiveKitWebhookController.PATH)
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+        return http.build();
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
@@ -44,6 +58,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Without this, our 400/403/404 error responses would reach the client as 401
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        // For Docker's healthcheck; it says only UP or DOWN
+                        .requestMatchers("/actuator/health/**").permitAll()
                         .anyRequest().authenticated())
                 // Missing or invalid token: 401
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> { }));

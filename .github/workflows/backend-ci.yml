@@ -55,6 +55,9 @@ jobs:
             notification-service:
               - 'notification-service/**'
               - '.github/workflows/backend-ci.yml'
+            call-service:
+              - 'call-service/**'
+              - '.github/workflows/backend-ci.yml'
 
   build:
     name: ${{ matrix.service }}

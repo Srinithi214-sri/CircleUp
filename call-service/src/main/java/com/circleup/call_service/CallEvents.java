@@ -1,5 +1,6 @@
 package com.circleup.call_service;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,17 +42,27 @@ public class CallEvents {
                 Map.of("type", type, "target", "group:" + groupId, "payload", json.writeValueAsString(payload)));
     }
 
-    /** CALL_STARTED or CALL_ENDED: chat-service writes it as a line in the circle's chat. */
-    public void toCircle(UUID groupId, String type, UUID startedBy, String startedByName) {
-        publish("circleup:group-events", Map.of("type", type, "groupId", groupId.toString(),
-                "userId", startedBy.toString(), "name", startedByName));
+    /**
+     * chat-service writes a line in the circle's chat. notification-service sends a pop-up to the members, who
+     * may have CircleUp closed. With a callId the pop-up opens that call; a circle's call has a page of its own.
+     */
+    public void callStarted(CallRecord call, List<UUID> members) {
+        Map<String, String> fields = about("CALL_STARTED", call);
+        fields.put("members", members.stream().map(UUID::toString).collect(Collectors.joining(",")));
+        if (call.getEventId() != null) {
+            fields.put("callId", call.getCallId().toString());
+        }
+        publish("circleup:group-events", fields);
     }
 
-    /** CALL_STARTED with recipient member ids, so notification-service can send Web Push without a token. */
-    public void toCircle(UUID groupId, String type, UUID startedBy, String startedByName, List<UUID> members) {
-        String memberIds = members.stream().map(UUID::toString).collect(Collectors.joining(","));
-        publish("circleup:group-events", Map.of("type", type, "groupId", groupId.toString(),
-                "userId", startedBy.toString(), "name", startedByName, "members", memberIds));
+    /** chat-service writes a line in the circle's chat. */
+    public void callEnded(CallRecord call) {
+        publish("circleup:group-events", about("CALL_ENDED", call));
+    }
+
+    private static Map<String, String> about(String type, CallRecord call) {
+        return new HashMap<>(Map.of("type", type, "groupId", call.getGroupId().toString(),
+                "userId", call.getHostUserId().toString(), "name", call.getHostName()));
     }
 
     private void publish(String stream, Map<String, String> fields) {
